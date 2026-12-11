@@ -50,21 +50,25 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
 // 2. Firebase Connection Status (honest report per requirement)
 apiRouter.get('/firebase/config', async (_req: Request, res: Response) => {
   let isConfigured = false;
-  let projectId = 'ruang-alika-local';
-  let databaseId = '';
+  let projectId = process.env.VITE_FIREBASE_PROJECT_ID || 'ruang-alika-local';
+  let databaseId = '(default)';
 
-  try {
-    const fs = await import('node:fs');
-    if (fs.existsSync('./firebase-applet-config.json')) {
-      const cfg = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
-      if (cfg.projectId && cfg.projectId !== 'remixed-project-id') {
-        isConfigured = true;
-        projectId = cfg.projectId;
-        databaseId = cfg.firestoreDatabaseId || '';
+  if (process.env.VITE_FIREBASE_PROJECT_ID && process.env.VITE_FIREBASE_API_KEY) {
+    isConfigured = true;
+  } else {
+    try {
+      const fs = await import('node:fs');
+      if (fs.existsSync('./firebase-applet-config.json')) {
+        const cfg = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
+        if (cfg.projectId && cfg.projectId !== 'remixed-project-id') {
+          isConfigured = true;
+          projectId = cfg.projectId;
+          databaseId = cfg.firestoreDatabaseId || '(default)';
+        }
       }
+    } catch {
+      // fallback
     }
-  } catch {
-    // fallback
   }
 
   res.json({
@@ -73,7 +77,7 @@ apiRouter.get('/firebase/config', async (_req: Request, res: Response) => {
     projectId,
     databaseId,
     notice: isConfigured
-      ? `Terhubung dengan Firebase Cloud Firestore (${projectId}) & Auth aktif untuk lulugeminks@gmail.com dan alikahumairah04@gmail.com.`
+      ? `Terhubung dengan Firebase Cloud Firestore (${projectId} • ${databaseId}) & Firebase Auth (Email/Password).`
       : 'Berjalan dengan Engine Brankas Terenkripsi AES-256-GCM lokal.'
   });
 });

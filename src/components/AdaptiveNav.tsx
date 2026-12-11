@@ -74,13 +74,6 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
             onClick: () => onSelectTab('status'),
           },
           {
-            id: 'security',
-            label: 'Keamanan',
-            icon: <ShieldCheck className="w-[19px] h-[19px]" />,
-            active: false,
-            onClick: onOpenSecurityModal,
-          },
-          {
             id: 'logout',
             label: 'Keluar',
             icon: <LogOut className="w-[19px] h-[19px]" />,
@@ -104,13 +97,6 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
             active: activeTab === 'unread',
             badgeCount: unreadCount,
             onClick: () => onSelectTab('unread'),
-          },
-          {
-            id: 'security',
-            label: 'Keamanan',
-            icon: <ShieldCheck className="w-[19px] h-[19px]" />,
-            active: false,
-            onClick: onOpenSecurityModal,
           },
           {
             id: 'logout',
@@ -149,19 +135,17 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <PWAInstallButton />
 
-            {!currentUser && (
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.93 }}
-                transition={SPRING_TACTILE}
-                onClick={onOpenSecurityModal}
-                aria-label="Status Keamanan dan Firebase"
-                title="Status Keamanan & Firebase"
-                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] hover:bg-[#F8DDE5]/50 dark:hover:bg-white/10 transition-colors cursor-pointer"
-              >
-                <ShieldCheck className="w-[18px] h-[18px]" />
-              </motion.button>
-            )}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.93 }}
+              transition={SPRING_TACTILE}
+              onClick={onOpenSecurityModal}
+              aria-label="Status Keamanan dan Firebase"
+              title="Status Keamanan & Firebase"
+              className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] hover:bg-[#F8DDE5]/50 dark:hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-[18px] h-[18px]" />
+            </motion.button>
 
             <motion.button
               type="button"
@@ -268,66 +252,66 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
         <motion.aside
           aria-label="Navigasi Desktop"
           initial={false}
-          animate={{ width: isSidebarCollapsed ? 78 : 244 }}
+          animate={{ width: isSidebarCollapsed ? 78 : 268 }}
           transition={SPRING_GENTLE}
           className="hidden lg:flex fixed left-5 top-5 bottom-5 z-30 flex-col justify-between glass-nav rounded-[28px] p-3 overflow-visible"
         >
-          {/* Top Brand + Collapse Toggle */}
+          {/* Top Brand + Collapse/Expand Toggle */}
           <div className="flex flex-col gap-6">
             <div
               className={`flex items-center ${
-                isSidebarCollapsed ? 'justify-center' : 'justify-between px-1.5'
+                isSidebarCollapsed ? 'justify-center' : 'justify-between gap-3 px-1.5'
               } pt-1`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-10 h-10 rounded-2xl bg-[#F8DDE5] dark:bg-[#E99BB4]/20 flex items-center justify-center text-[#D97E9C] dark:text-[#F2AEC4] shrink-0 shadow-xs">
-                  <Heart className="w-5 h-5 fill-current" />
-                </span>
-                <AnimatePresence initial={false}>
-                  {!isSidebarCollapsed && (
-                    <motion.span
-                      key="sidebar-brand"
-                      initial={{ opacity: 0, x: -8 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      exit={{ opacity: 0, x: -8 }}
-                      transition={{ duration: 0.2 }}
-                      className="font-handwriting text-[28px] font-bold text-[#493D45] dark:text-[#FAF0EC] leading-none whitespace-nowrap"
-                    >
-                      ruang alika ♡
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              {!isSidebarCollapsed && (
+              {isSidebarCollapsed ? (
                 <motion.button
                   type="button"
                   whileTap={{ scale: 0.92 }}
-                  onClick={onToggleSidebar}
-                  aria-label="Ciutkan sidebar"
-                  title="Ciutkan sidebar"
-                  className="w-9 h-9 rounded-xl flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#493D45] dark:hover:text-[#FAF0EC] hover:bg-[#F8DDE5]/45 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
-                >
-                  <PanelLeftClose className="w-[18px] h-[18px]" />
-                </motion.button>
-              )}
-            </div>
-
-            {/* Expand Trigger when Collapsed */}
-            {isSidebarCollapsed && (
-              <div className="flex justify-center -mt-3">
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.92 }}
+                  transition={SPRING_TACTILE}
                   onClick={onToggleSidebar}
                   aria-label="Perluas sidebar"
                   title="Perluas sidebar"
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#493D45] dark:hover:text-[#FAF0EC] hover:bg-[#F8DDE5]/45 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                  className="group relative w-10 h-10 rounded-2xl bg-[#F8DDE5] dark:bg-[#E99BB4]/20 hover:bg-[#F3CCD8] dark:hover:bg-[#E99BB4]/30 flex items-center justify-center text-[#D97E9C] dark:text-[#F2AEC4] shrink-0 shadow-xs transition-colors cursor-pointer"
                 >
-                  <PanelLeftOpen className="w-[18px] h-[18px]" />
+                  <Heart className="w-5 h-5 fill-current transition-all duration-200 group-hover:opacity-0 group-hover:scale-75" />
+                  <PanelLeftOpen className="w-[19px] h-[19px] absolute transition-all duration-200 opacity-0 scale-75 group-hover:opacity-100 group-hover:scale-100 text-[#493D45] dark:text-[#FAF0EC]" />
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-2 transition-all duration-150 absolute left-full ml-2 px-3 py-1.5 rounded-xl glass-surface text-xs font-medium text-[#493D45] dark:text-[#FAF0EC] whitespace-nowrap z-40">
+                    Perluas sidebar
+                  </span>
                 </motion.button>
-              </div>
-            )}
+              ) : (
+                <>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-10 h-10 rounded-2xl bg-[#F8DDE5] dark:bg-[#E99BB4]/20 flex items-center justify-center text-[#D97E9C] dark:text-[#F2AEC4] shrink-0 shadow-xs">
+                      <Heart className="w-5 h-5 fill-current" />
+                    </span>
+                    <AnimatePresence initial={false}>
+                      <motion.span
+                        key="sidebar-brand"
+                        initial={{ opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -8 }}
+                        transition={{ duration: 0.2 }}
+                        className="font-handwriting text-[25px] font-bold text-[#493D45] dark:text-[#FAF0EC] leading-none whitespace-nowrap"
+                      >
+                        ruang alika ♡
+                      </motion.span>
+                    </AnimatePresence>
+                  </div>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.92 }}
+                    onClick={onToggleSidebar}
+                    aria-label="Ciutkan sidebar"
+                    title="Ciutkan sidebar"
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#493D45] dark:hover:text-[#FAF0EC] hover:bg-[#F8DDE5]/45 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                  >
+                    <PanelLeftClose className="w-[18px] h-[18px]" />
+                  </motion.button>
+                </>
+              )}
+            </div>
 
             {/* Primary Navigation Links */}
             <nav className="flex flex-col gap-1.5">
@@ -425,6 +409,27 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
                   <PWAInstallButton fullWidth />
                 </div>
               )}
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onOpenSecurityModal}
+                aria-label="Keamanan"
+                title={isSidebarCollapsed ? 'Keamanan' : undefined}
+                className={`group relative h-10 rounded-2xl flex items-center ${
+                  isSidebarCollapsed ? 'justify-center' : 'px-3.5 gap-3'
+                } text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] hover:bg-[#F8DDE5]/35 dark:hover:bg-white/8 transition-colors cursor-pointer`}
+              >
+                <ShieldCheck className="w-[18px] h-[18px] shrink-0" />
+                {!isSidebarCollapsed && (
+                  <span className="text-xs font-medium whitespace-nowrap">Keamanan</span>
+                )}
+                {isSidebarCollapsed && (
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-2 transition-all duration-150 absolute left-full ml-2 px-3 py-1.5 rounded-xl glass-surface text-xs font-medium text-[#493D45] dark:text-[#FAF0EC] whitespace-nowrap z-40">
+                    Keamanan
+                  </span>
+                )}
+              </motion.button>
 
               <motion.button
                 type="button"

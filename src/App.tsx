@@ -131,7 +131,7 @@ export default function App() {
           className={`flex-1 w-full relative z-10 flex flex-col transition-[padding] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
             currentUser
               ? `pb-safe-nav lg:pb-10 pt-2 lg:pt-8 px-4 sm:px-6 lg:pr-8 ${
-                  isSidebarCollapsed ? 'lg:pl-[116px]' : 'lg:pl-[284px]'
+                  isSidebarCollapsed ? 'lg:pl-[116px]' : 'lg:pl-[308px]'
                 }`
               : 'px-4 sm:px-6 py-6 sm:py-10 justify-center'
           }`}
@@ -234,7 +234,7 @@ export default function App() {
         <footer
           className={`py-4 text-center text-xs text-[#7F7078]/75 dark:text-[#B9A7B0]/65 relative z-10 select-none ${
             currentUser ? 'hidden lg:block' : 'block'
-          } ${currentUser ? (isSidebarCollapsed ? 'lg:pl-[116px]' : 'lg:pl-[284px]') : ''}`}
+          } ${currentUser ? (isSidebarCollapsed ? 'lg:pl-[116px]' : 'lg:pl-[308px]') : ''}`}
         >
           <p className="font-handwriting text-base">
             ruang alika ♡ ruang aman untuk saling mendengar

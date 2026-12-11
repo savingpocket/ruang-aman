@@ -34,12 +34,15 @@ export const FirebaseStatusModal: React.FC<{ isOpen: boolean; onClose: () => voi
   }, [isOpen]);
 
   const copyEnvSnippet = () => {
-    const text = `# Ruang Alika Firebase & Encryption Configuration
+    const text = `# Ruang Alika Firebase & Encryption Configuration (Vercel)
 MESSAGE_ENCRYPTION_KEY="your-32-byte-secret-hex-key"
 VITE_FIREBASE_API_KEY="AIzaSy..."
-VITE_FIREBASE_PROJECT_ID="your-project-id"
-VITE_FIREBASE_AUTH_DOMAIN="your-project.firebaseapp.com"
-VITE_FIREBASE_APP_ID="1:...:web:..."`;
+VITE_FIREBASE_AUTH_DOMAIN="ruang-aman-1bc19.firebaseapp.com"
+VITE_FIREBASE_PROJECT_ID="ruang-aman-1bc19"
+VITE_FIREBASE_STORAGE_BUCKET="ruang-aman-1bc19.firebasestorage.app"
+VITE_FIREBASE_MESSAGING_SENDER_ID="1085915549622"
+VITE_FIREBASE_APP_ID="1:1085915549622:web:..."
+VITE_FIREBASE_MEASUREMENT_ID="G-..."`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);

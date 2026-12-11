@@ -1,12 +1,24 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, type FirebaseOptions } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import fallbackConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
 
-/* CRITICAL: The app will break without specifying firestoreDatabaseId */
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const firebaseConfig: FirebaseOptions = {
+  apiKey: env.VITE_FIREBASE_API_KEY || fallbackConfig.apiKey,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || fallbackConfig.authDomain,
+  projectId: env.VITE_FIREBASE_PROJECT_ID || fallbackConfig.projectId,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || fallbackConfig.storageBucket,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || fallbackConfig.messagingSenderId,
+  appId: env.VITE_FIREBASE_APP_ID || fallbackConfig.appId,
+  measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || fallbackConfig.measurementId || undefined,
+};
+
+export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+// Connected to Cloud Firestore (default) database for ruang-aman-1bc19
+export const db = getFirestore(app);
 export const auth = getAuth(app);
 
 export enum OperationType {
