@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isUser(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+    
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    
+    function isSender() {
+      return isAuthenticated() && getUserRole() == 'sender';
+    }
+    
+    function isRecipient() {
+      return isAuthenticated() && getUserRole() == 'recipient';
+    }
+
+    // 1. Users collection
+    // Users can only read their own profile; no client-side role escalation allowed.
+    match /users/{userId} {
+      allow read: if isUser(userId);
+      allow create, update, delete: if false; // Only server/admin SDK or Cloud Functions
+    }
+
+    // 2. Messages metadata collection
+    match /messages/{messageId} {
+      // Recipient (Alika) can read messages sent to her
+      allow read: if isRecipient() && resource.data.recipientId == request.auth.uid;
+      
+      // Sender can only read metadata of messages they sent to check delivery status (readAt, createdAt, etc.)
+      // Notice: message content is strictly NOT stored here!
+      allow read: if isSender() && resource.data.senderId == request.auth.uid;
+      
+      // Messages cannot be arbitrarily created/updated directly from client
+      // All creation is routed through trusted Cloud Function / API to enforce AES-256-GCM encryption & idempotency
+      allow create, delete: if false;
+      
+      // Recipient can only update `readAt` timestamp once when opening letter
+      allow update: if isRecipient() && 
+                    resource.data.recipientId == request.auth.uid && 
+                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) &&
+                    resource.data.readAt == null &&
+                    request.resource.data.readAt is timestamp;
+    }
+
+    // 3. Encrypted message contents collection
+    // CRITICAL: Sender has ABSOLUTELY ZERO read access here!
+    // Direct client access is locked down; all decryption happens via authorized server endpoint/function
+    match /messageContents/{messageId} {
+      allow read, write: if false;
+    }
+
+    // 4. Push subscriptions
+    match /pushSubscriptions/{subscriptionId} {
+      allow read, write: if isAuthenticated() && 
+                         (resource == null || resource.data.userId == request.auth.uid) &&
+                         (request.resource == null || request.resource.data.userId == request.auth.uid);
+    }
+  }
+}

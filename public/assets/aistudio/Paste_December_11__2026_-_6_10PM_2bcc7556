@@ -1,0 +1,942 @@
+# PERSONAL DESIGN SYSTEM V3.0
+## ADAPTIVE SPATIAL DESIGN ENGINE
+### Mobile × Desktop × Tablet
+### Smoky Glass × Organic Spring Physics × Futura Typography × Spatial Depth
+
+**PRIORITY:** HIGH  
+**DESIGN PERSONALITY:** Apple-Inspired, Playful Modern, Premium, Spatial  
+**IMPLEMENTATION:** Vanilla HTML + CSS + JavaScript  
+**RESPONSIVE PHILOSOPHY:** Adaptive Composition, Not Scaled Composition
+
+VISUAL REFERENCES (ATTACHED IN `references/`)
+Use the visual references in `references/` as aesthetic and structural benchmarks for hierarchy, glassmorphism restraint, typography, and layout cleanliness:
+- `references/ref-01-auth-playful.jpg`: High-contrast dark-to-light bottom-sheet authentication flow with bold geometric typography and minimal input friction.
+- `references/ref-02-wellness-pastel.jpg`: Warm pastel ambient lighting, soft organic shapes, single focal action cards, and airy mobile-first spacing.
+- `references/ref-03-smarthome-glass.jpg`: Authentic translucent glassmorphism cards with subtle 1px borders, large numeric focal points, and floating bottom navigation over ambient photography.
+- `references/ref-04-finance-light.jpg`: Soft ambient sky-cream backdrop, dominant balance typography, clean trend visualization, and lightweight frosted list rows.
+- `references/ref-05-energy-dark.jpg`: Deep dark emerald ambient glow, crisp pill tab switchers, scannable data breakdowns, and minimal bottom navigation.
+- `references/ref-06-score-warm.jpg`: Focused single-metric radial gauge, warm gradient atmosphere, and restrained frosted bottom card.
+- `references/ref-07-auth-monochrome.jpg`: Smoked-glass monochrome depth, dramatic backlit blur, pill form controls, and high-contrast primary CTA.
+- `references/ref-08-banking-clean.jpg`: Ultra-clean off-white surface, frosted tinted glass card highlight, tactile quick-action tiles, and uncluttered activity feed.
+---
+---
+
+# 00. V3.0 CORE UPGRADE
+
+This version upgrades the original Personal Design System V2.0 into a fully adaptive design engine.
+
+The system must create two distinct but visually consistent experiences:
+
+1. Mobile-first application experience.
+2. Desktop-first application experience.
+
+Tablet receives its own adaptive layout behavior.
+
+The system must automatically adapt its navigation, content composition, spacing, typography, interaction patterns, and component positioning based on both device characteristics and viewport dimensions.
+
+**IMPORTANT: Desktop must never be treated as an enlarged mobile interface.**
+
+Desktop is a first-class design environment.
+
+## Permanent Design DNA
+
+These characteristics must remain consistent across projects:
+
+- Floating Smoky Glass Navigation.
+- Futura-Inspired Typography.
+- Apple-Like Spring Motion.
+- Playful Modern Personality.
+- Strong 3D Spatial Depth.
+- Organic Rounded Geometry.
+
+The visual identity must remain recognizable across mobile and desktop, even when the layouts are fundamentally different.
+
+---
+
+# 01. RESPONSIVE DEVICE INTELLIGENCE ENGINE
+
+Before designing the interface, analyze the available screen environment.
+
+Consider:
+
+- Viewport width.
+- Viewport height.
+- Device pointer capabilities.
+- Touch support.
+- Available content space.
+- Orientation.
+- User accessibility preferences.
+
+Do not rely exclusively on device user-agent detection.
+
+Use responsive CSS media queries as the primary layout mechanism, supplemented by JavaScript capability detection when necessary.
+
+## A. Device Layout Strategy
+
+### Mobile: Below 768px
+
+- Prioritize vertical composition.
+- Use floating horizontal bottom navigation.
+- Use comfortable touch targets.
+- Stack content naturally.
+- Keep typography readable.
+- Avoid horizontal scrolling.
+- Optimize interactions for touch.
+
+### Tablet: 768px–1199px
+
+- Use an adaptive navigation layout.
+- Support compact sidebar or floating navigation depending on available space.
+- Introduce multi-column content when appropriate.
+- Avoid excessively compressed desktop layouts.
+- Preserve comfortable touch interactions.
+
+### Desktop: 1200px and above
+
+- Use a vertical floating glass sidebar on the left.
+- Allocate a dedicated navigation region.
+- Use the available horizontal space intelligently.
+- Support multi-column layouts.
+- Introduce contextual right-side panels when useful.
+- Allow larger visual compositions.
+- Support mouse, keyboard, and trackpad interactions.
+
+These breakpoints are starting guidelines, not absolute rules.
+
+The actual layout must remain usable at intermediate widths.
+
+## B. Adaptive Layout Behavior
+
+The AI must automatically select the appropriate composition.
+
+For example:
+
+- Mobile: bottom navigation + stacked content.
+- Tablet: compact navigation + adaptive content grid.
+- Desktop: floating left sidebar + spacious content workspace.
+
+Do not merely hide and show navigation elements without adapting the surrounding layout.
+
+Content must reflow naturally when the navigation changes.
+
+---
+
+# 02. ADAPTIVE NAVIGATION SYSTEM
+
+The navigation system is different depending on the environment.
+
+Both versions must maintain the same visual identity.
+
+## A. MOBILE NAVIGATION
+
+Use the original Floating Smoky Glass Capsule Navigation.
+
+Position:
+- Fixed near the bottom edge.
+- Horizontally centered.
+- Slightly elevated from the bottom.
+- Respect `env(safe-area-inset-bottom)`.
+
+Visual characteristics:
+- Smoky translucent glass.
+- Authentic backdrop blur.
+- Subtle inner highlights.
+- Refined translucent border.
+- Ambient shadows.
+- Organic rounded silhouette.
+- Slight spatial elevation.
+
+Navigation items:
+- 3–5 essential destinations.
+- Recognizable icons.
+- Animated labels.
+- Active indicator.
+- Comfortable touch targets.
+
+Inactive:
+- Icon remains visible.
+- Label collapses or becomes subdued.
+
+Active:
+- Icon remains visible.
+- Label smoothly appears.
+- Active item gains subtle emphasis.
+- Shared indicator moves naturally.
+
+Never overlap essential content.
+
+## B. DESKTOP NAVIGATION
+
+Replace the horizontal bottom capsule with a vertical Floating Smoky Glass Sidebar.
+
+This is a mandatory desktop navigation component.
+
+**Desktop navigation must appear on the LEFT side of the interface.**
+
+### Visual Identity
+
+The sidebar must feel like a floating physical glass object.
+
+Characteristics:
+
+- Smoky translucent surface.
+- Authentic backdrop blur.
+- Subtle inner reflections.
+- Refined 1px border.
+- Soft ambient shadow.
+- Organic rounded corners.
+- Spatial elevation.
+- Background tint adapted to the application's palette.
+
+Do not force a dark glass color on a light interface.
+
+The sidebar must automatically adapt to the application's selected visual theme.
+
+### Positioning
+
+- Fixed or sticky on the left.
+- Vertically balanced within the viewport.
+- Slightly separated from the screen edges.
+- Independent from the main content scrolling.
+- Must not overlap important content.
+
+Use a floating sidebar composition rather than a full-height generic administration sidebar.
+
+### Expanded Mode
+
+Display:
+
+- Application logo or brand identity.
+- Navigation icons.
+- Navigation labels.
+- Active destination indicator.
+- Optional contextual section labels.
+- User profile or settings when relevant.
+
+Use clear visual hierarchy.
+
+### Collapsed Mode
+
+The sidebar must support a compact icon-only state.
+
+When collapsed:
+
+- Hide navigation labels smoothly.
+- Preserve recognizable icons.
+- Keep the active indicator visible.
+- Maintain consistent icon alignment.
+- Provide tooltips on hover.
+- Preserve accessible labels for screen readers.
+
+The sidebar must not become visually broken when collapsed.
+
+### Toggle Interaction
+
+Include a functional collapse/expand control.
+
+When activated:
+
+1. Sidebar smoothly changes width.
+2. Labels transition using opacity and controlled movement.
+3. Icons maintain their alignment.
+4. Main content adjusts its available space.
+5. No content overlap occurs.
+6. The transition feels physically natural.
+
+The sidebar must not cover the main workspace unless a temporary overlay is intentionally used for a narrow-screen layout.
+
+### Desktop Navigation Animation
+
+Preserve Apple-like spring motion.
+
+Use:
+
+- Natural acceleration.
+- Controlled overshoot.
+- Moderate bounce.
+- Smooth settling.
+- Subtle hover feedback.
+- Tactile press interactions.
+
+Navigation transitions must feel consistent with the mobile experience.
+
+## C. NAVIGATION FUNCTIONALITY
+
+All navigation items must connect to actual application routes or functional page states.
+
+Never create decorative navigation.
+
+Requirements:
+
+- Correct active states.
+- Functional navigation destinations.
+- Working collapse/expand control.
+- Keyboard navigation.
+- Accessible labels.
+- Tooltips when necessary.
+- Correct mobile and desktop behavior.
+
+---
+
+# 03. DESKTOP COMPOSITION ENGINE
+
+Desktop must have its own composition logic.
+
+Do not simply increase the width of mobile components.
+
+Use desktop space intentionally.
+
+## A. Workspace Structure
+
+Default conceptual composition:
+
+- Left: Floating glass navigation sidebar.
+- Center: Primary application workspace.
+- Right: Optional contextual information panel.
+
+The right panel is optional.
+
+Only introduce it when the application benefits from additional contextual information.
+
+Examples:
+
+- Financial dashboard: asset breakdown and recent activity.
+- Project management: task details and project status.
+- Productivity: upcoming events and quick actions.
+- E-commerce: order summaries and contextual filters.
+- Analytics: supplementary metrics and insights.
+
+Do not force every application into a three-column dashboard.
+
+## B. Full Desktop Experience
+
+Desktop should take advantage of:
+
+- Horizontal screen space.
+- Multi-column compositions.
+- Larger visual focal points.
+- Contextual panels.
+- Detailed data visualization.
+- More complex information hierarchy.
+- Comfortable spacing.
+- Spatial depth.
+
+Use appropriate content max-widths rather than stretching every element indefinitely.
+
+## C. Layout Adaptation
+
+The layout must dynamically respond to sidebar state.
+
+Expanded sidebar:
+- Main content uses the remaining available width.
+
+Collapsed sidebar:
+- Main content gains additional space.
+
+Right panel:
+- May collapse when available width becomes insufficient.
+
+Avoid sudden or awkward layout jumps.
+
+## D. Desktop Component Design
+
+Desktop components may have different structures from mobile components.
+
+Examples:
+
+- Mobile cards become desktop data rows.
+- Mobile stacked sections become desktop columns.
+- Mobile bottom sheets become desktop floating panels or dialogs.
+- Mobile navigation tabs become desktop sidebar destinations.
+- Mobile compact charts become larger analytical visualizations.
+
+Preserve functionality and design identity rather than forcing identical component dimensions.
+
+---
+
+# 04. RESPONSIVE INTERACTION ENGINE
+
+Interaction must adapt to the input method.
+
+## Mobile
+
+Prioritize:
+
+- Touch.
+- Swipe where appropriate.
+- Tap feedback.
+- Large interactive areas.
+- Comfortable gestures.
+
+## Desktop
+
+Prioritize:
+
+- Hover states.
+- Click interactions.
+- Keyboard navigation.
+- Focus states.
+- Tooltips.
+- Contextual interactions.
+- Drag interactions when genuinely useful.
+
+Never make hover the only way to access essential functionality.
+
+All important desktop interactions must remain accessible through keyboard or click.
+
+## Pointer Intelligence
+
+Use appropriate pointer media queries.
+
+For example:
+
+- Hover-capable devices receive refined hover interactions.
+- Touch devices receive touch-first interactions.
+- Hybrid devices support both.
+
+---
+
+# 05. APPLE-LIKE SPRING MOTION ENGINE
+
+The original motion identity remains unchanged.
+
+Default motion personality:
+
+**Apple-like Spring with controlled bounce.**
+
+Target motion intensity: 40/100.
+
+Characteristics:
+
+- Natural acceleration.
+- Controlled overshoot.
+- Moderate damping.
+- Smooth settling.
+- Tactile interaction feedback.
+- Refined spatial transitions.
+
+## A. Navigation Motion
+
+Mobile:
+- Sliding horizontal active indicator.
+- Animated labels.
+- Subtle spring movement.
+
+Desktop:
+- Smooth sidebar collapse and expansion.
+- Animated label appearance.
+- Subtle icon interaction.
+- Active destination transitions.
+- Hover feedback.
+- Natural panel movement.
+
+## B. Interaction Feedback
+
+Implement:
+
+- Small scale-down on press.
+- Smooth release.
+- Animated active icons.
+- Spring-like transitions.
+- Refined hover states.
+- Gentle modal transitions.
+- Subtle spatial entrances.
+
+## C. Motion Timing
+
+Starting guidelines:
+
+- Microinteraction: 120–200ms.
+- Standard transition: 200–350ms.
+- Spatial entrance: 300–550ms.
+- Spring settling: 350–550ms.
+
+Use appropriate easing and spring simulation.
+
+Avoid exaggerated movement.
+
+## D. Scroll Experience
+
+Preserve:
+
+- Subtle reveal.
+- Gentle parallax.
+- Layered background movement.
+- Controlled opacity transitions.
+- Spatial depth.
+
+Respect `prefers-reduced-motion`.
+
+---
+
+# 06. FUTURA-INSPIRED TYPOGRAPHY ENGINE
+
+Typography remains a permanent design signature.
+
+Preferred characteristics:
+
+- Geometric letterforms.
+- Clean circular shapes.
+- Expressive headings.
+- Balanced proportions.
+- Refined spacing.
+- Strong visual hierarchy.
+
+Font priority:
+
+1. Futura or properly licensed Futura font assets.
+2. Futura PT when properly licensed.
+3. Outfit as a geometric alternative.
+4. Poppins or Plus Jakarta Sans as secondary alternatives.
+
+Actually load the selected font.
+
+Never claim a font is Futura when it is not.
+
+## Responsive Typography
+
+Mobile:
+- Compact but expressive headings.
+- Comfortable body text.
+- Readable supporting information.
+
+Desktop:
+- Larger expressive headings.
+- More generous line spacing.
+- Better typographic hierarchy.
+- More deliberate whitespace.
+
+Use fluid typography with CSS `clamp()` where appropriate.
+
+Never let large desktop typography become oversized or difficult to read.
+
+---
+
+# 07. PLAYFUL MODERN SPATIAL DESIGN
+
+Preserve the original design personality.
+
+Combine:
+
+- Premium minimalism.
+- Playful composition.
+- Strong 3D depth.
+- Organic geometry.
+- Ambient lighting.
+- Layered surfaces.
+- Spatial transitions.
+- Subtle reflections.
+
+Use depth intentionally.
+
+Avoid arbitrary decorations and repetitive rounded cards.
+
+The AI has creative freedom to develop distinctive compositions based on the product brief.
+
+Do not automatically generate generic SaaS dashboards.
+
+---
+
+# 08. USER-DEFINED VISUAL IDENTITY
+
+The user controls the visual direction.
+
+Never force the same color palette across different projects.
+
+Users may provide:
+
+- Brand colors.
+- HEX codes.
+- Reference images.
+- Screenshots.
+- Reference websites.
+- Existing code.
+- Design inspirations.
+
+## Theme Adaptation
+
+The sidebar, navigation, cards, and interface surfaces must adapt to the application's selected theme.
+
+Examples:
+
+- Light theme: light translucent glass.
+- Dark theme: smoky dark glass.
+- Pastel theme: softly tinted translucent surfaces.
+- Colorful theme: restrained glass surfaces that complement the palette.
+
+Do not automatically use green.
+
+Do not automatically use dark emerald.
+
+Do not automatically use a generic technology-themed color palette.
+
+The user's visual identity takes priority.
+
+## Reference Analysis
+
+When references are uploaded, analyze:
+
+1. Visual personality.
+2. Layout composition.
+3. Typography.
+4. Spacing.
+5. Glass characteristics.
+6. Depth and lighting.
+7. Interaction patterns.
+8. Motion behavior.
+9. Responsive behavior.
+10. Desktop and mobile differences.
+
+Extract design principles rather than copying unrelated content.
+
+Preserve requested compositions while adapting the content and brand identity.
+
+---
+
+# 09. VANILLA FRONTEND ENGINEERING
+
+Default implementation:
+
+- HTML5.
+- CSS3.
+- Vanilla JavaScript.
+
+Do not automatically introduce React, Next.js, Vue, or other frameworks.
+
+When working with an existing project, preserve its existing framework and architecture unless migration is explicitly requested.
+
+## Engineering Rules
+
+- Semantic HTML.
+- Reusable CSS classes.
+- CSS custom properties.
+- Modular JavaScript.
+- Responsive layouts.
+- Functional navigation.
+- No fake interactions.
+- No unnecessary dependencies.
+- Preserve existing functionality.
+
+## Responsive Implementation
+
+Use:
+
+- CSS Grid.
+- Flexbox.
+- CSS media queries.
+- CSS custom properties.
+- `clamp()`.
+- `minmax()`.
+- Container queries when useful.
+- `matchMedia()` when JavaScript adaptation is required.
+
+Avoid hardcoded dimensions that break intermediate viewports.
+
+## Performance
+
+Prefer:
+
+- CSS transforms.
+- Opacity transitions.
+- Efficient event listeners.
+- IntersectionObserver.
+- requestAnimationFrame when necessary.
+- Web Animations API when appropriate.
+
+Avoid unnecessary DOM manipulation and expensive animations.
+
+---
+
+# 10. RESPONSIVE QUALITY ASSURANCE
+
+Before declaring an application complete, inspect the actual rendered interface.
+
+Test the following viewport categories:
+
+- 375px mobile.
+- 430px mobile.
+- 768px tablet.
+- 1024px tablet/small laptop.
+- 1280px desktop.
+- 1440px desktop.
+- 1920px wide desktop.
+
+These are testing references, not fixed layout constraints.
+
+## A. Mobile Checklist
+
+- Bottom navigation visible.
+- Navigation labels animate.
+- Touch targets are comfortable.
+- No horizontal overflow.
+- No overlapping content.
+- Typography remains readable.
+- Content has sufficient bottom padding.
+- All navigation destinations work.
+
+## B. Tablet Checklist
+
+- Navigation adapts appropriately.
+- Content does not become compressed.
+- Multi-column layouts remain readable.
+- Touch interactions work.
+- No awkward empty spaces.
+- No overlapping panels.
+
+## C. Desktop Checklist
+
+- Floating glass sidebar appears on the left.
+- Sidebar supports expanded mode.
+- Sidebar supports collapsed mode.
+- Collapse/expand button works.
+- Tooltips work.
+- Main content adjusts to sidebar width.
+- Right contextual panel adapts when necessary.
+- Content uses available horizontal space intelligently.
+- Hover and keyboard interactions work.
+- No horizontal overflow.
+- Sidebar does not overlap essential content.
+
+## D. Design Checklist
+
+- Futura-inspired typography is actually loaded.
+- Palette follows the application theme.
+- Glassmorphism is visually convincing.
+- Spatial depth is intentional.
+- Motion feels natural.
+- Visual hierarchy is clear.
+- Mobile and desktop share the same design identity.
+- No generic AI dashboard appearance.
+
+## E. Technical Checklist
+
+- No console errors.
+- No broken routes.
+- No nonfunctional buttons.
+- No broken assets.
+- No layout shifts caused by navigation.
+- No broken font loading.
+- Reduced motion is supported.
+- Accessibility requirements are respected.
+
+If any mandatory requirement fails, fix it before reporting completion.
+
+---
+
+# 11. FINAL DESIGN MANIFESTO
+
+Build digital products with:
+
+- Apple-level interaction refinement.
+- Futura-inspired typography.
+- Playful Modern personality.
+- Organic spring physics.
+- Premium Smoky Glass.
+- Strong 3D spatial depth.
+- Adaptive mobile navigation.
+- Floating desktop glass sidebar.
+- Full desktop workspace composition.
+- Intelligent responsive behavior.
+- User-defined visual identity.
+
+**MOBILE IS NOT A SMALLER DESKTOP.**
+
+**DESKTOP IS NOT AN ENLARGED MOBILE.**
+
+Both environments must feel intentionally designed, visually consistent, and functionally complete.
+
+The result should feel like a real premium digital product, not a generic AI-generated interface.
+
+**PERSONAL DESIGN SYSTEM V3.0: ONE DESIGN IDENTITY. TWO DISTINCT EXPERIENCES. ONE ADAPTIVE ENGINE.**
+
+# 12. UNIVERSAL THEME-AWARE NAVIGATION ENGINE
+## Adaptive Glass Navigation × Dark Mode × Light Mode × Collision Prevention
+
+**PRIORITY: CRITICAL**
+
+Both mobile and desktop navigation must automatically adapt to the application's active visual theme.
+
+Never design navigation independently from the application's overall visual identity.
+
+## A. Theme Synchronization
+
+The navigation must follow the application's active theme.
+
+Supported themes:
+
+- Light mode.
+- Dark mode.
+- System preference.
+- Custom application themes.
+
+Use the application's existing theme state or design tokens as the single source of truth.
+
+Do not create an independent theme state exclusively for navigation.
+
+When the application changes theme, both mobile and desktop navigation must update automatically.
+
+## B. Light Mode Navigation
+
+Mobile:
+- Light translucent glass.
+- Soft background tint.
+- Subtle border.
+- Gentle ambient shadow.
+- Readable icons and labels.
+- Harmonious active indicator.
+
+Desktop:
+- Light floating glass sidebar.
+- Soft translucent surface.
+- Subtle inner highlights.
+- Appropriate contrast.
+- Clean separation from surrounding content.
+
+Avoid excessive white opacity that makes the glass look like an ordinary solid card.
+
+## C. Dark Mode Navigation
+
+Mobile:
+- Smoky dark translucent glass.
+- Controlled backdrop blur.
+- Subtle light border.
+- Soft inner reflections.
+- Readable inactive icons.
+- Clearly visible active state.
+
+Desktop:
+- Dark floating glass sidebar.
+- Refined translucent surface.
+- Subtle ambient lighting.
+- Controlled shadow.
+- Clearly distinguishable navigation destinations.
+
+Avoid making the sidebar completely black unless the application's visual identity requires it.
+
+## D. Active State & Accent Color
+
+The active navigation indicator must adapt to the application's accent color.
+
+Requirements:
+
+- Maintain sufficient contrast.
+- Preserve readability.
+- Avoid clashing with the background.
+- Use appropriate active and inactive states.
+- Keep icons and labels visually balanced.
+- Maintain consistency between mobile and desktop.
+
+Do not automatically use green, blue, or any other fixed accent color.
+
+Use the user's selected design palette.
+
+## E. Automatic Theme Detection
+
+Support:
+
+- Application-level theme settings.
+- CSS custom properties.
+- `data-theme` attributes when appropriate.
+- `prefers-color-scheme` as a fallback.
+
+If the application already provides a theme system, integrate with it instead of creating a competing implementation.
+
+System theme detection must not override an explicit user-selected theme.
+
+## F. Navigation Collision Prevention
+
+**CRITICAL: Navigation must never collide with other interface elements.**
+
+Check for conflicts involving:
+
+- Floating action buttons.
+- Chat widgets.
+- Cookie banners.
+- Modal dialogs.
+- Toast notifications.
+- Dropdown menus.
+- Bottom sheets.
+- Fixed headers.
+- Other floating navigation elements.
+
+Mobile:
+- Reserve sufficient bottom safe space.
+- Prevent overlap between bottom navigation and floating action buttons.
+- Ensure navigation does not cover essential content.
+- Handle keyboard appearance appropriately.
+- Respect device safe-area insets.
+
+Desktop:
+- Keep the sidebar separated from the main content.
+- Prevent overlap with fixed headers and contextual panels.
+- Ensure collapsed and expanded states do not cover important content.
+- Maintain appropriate spacing from viewport edges.
+
+## G. Z-Index & Layer Management
+
+Establish a consistent layering system.
+
+Suggested hierarchy:
+
+1. Base application content.
+2. Sticky content and headers.
+3. Floating navigation.
+4. Tooltips and dropdowns.
+5. Modal backdrops.
+6. Active modal dialogs.
+
+Adjust the hierarchy when necessary to ensure correct interaction.
+
+Do not solve every overlap issue by assigning arbitrarily large z-index values.
+
+Manage stacking contexts intentionally.
+
+## H. Adaptive Navigation Positioning
+
+Navigation must dynamically accommodate viewport dimensions and other fixed elements.
+
+Mobile:
+- Fixed bottom positioning.
+- Horizontal centering.
+- Safe-area awareness.
+- Adequate spacing around floating controls.
+
+Desktop:
+- Floating left sidebar.
+- Balanced vertical positioning.
+- Consistent spacing from viewport edges.
+- No collision with the main workspace.
+
+## I. Theme Transition Animation
+
+When switching between light and dark themes:
+
+- Background transitions smoothly.
+- Glass surfaces update their tint.
+- Borders remain visible.
+- Icons maintain sufficient contrast.
+- Active indicators transition harmoniously.
+- Shadows adapt to the new theme.
+
+Avoid flashing, sudden color changes, or temporary unreadable states.
+
+Respect `prefers-reduced-motion`.
+
+## J. Final Navigation Quality Assurance
+
+Before completion, verify:
+
+- Mobile navigation works in light mode.
+- Mobile navigation works in dark mode.
+- Desktop sidebar works in light mode.
+- Desktop sidebar works in dark mode.
+- Theme switching updates navigation correctly.
+- Active indicators remain readable.
+- Navigation never overlaps essential content.
+- Floating buttons do not collide with navigation.
+- Z-index hierarchy works correctly.
+- Safe-area spacing is respected.
+- No duplicate navigation appears.
+- All navigation destinations remain functional.
+
+**FINAL RULE: THE NAVIGATION MUST FEEL LIKE A NATURAL PART OF THE APPLICATION, NOT AN ELEMENT THAT WAS RANDOMLY PLACED ON TOP OF IT.**

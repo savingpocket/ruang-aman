@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ruang Alika 💌 - Sedang Offline</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&family=Nunito:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    body {
+      margin: 0;
+      padding: 24px;
+      background-color: #FFF9F2;
+      color: #493D45;
+      font-family: 'Nunito', sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      box-sizing: border-box;
+      text-align: center;
+    }
+    .card {
+      background: #FFFFFF;
+      border: 1.5px dashed #E99BB4;
+      border-radius: 24px;
+      padding: 36px 28px;
+      max-width: 380px;
+      box-shadow: 0 10px 25px rgba(73, 61, 69, 0.05);
+    }
+    .heart {
+      font-size: 42px;
+      margin-bottom: 12px;
+      animation: float 2.5s ease-in-out infinite;
+    }
+    h1 {
+      font-family: 'Caveat', cursive;
+      font-size: 36px;
+      margin: 0 0 8px 0;
+      color: #493D45;
+    }
+    p {
+      color: #8A7C83;
+      font-size: 15px;
+      line-height: 1.6;
+      margin: 0 0 24px 0;
+    }
+    button {
+      background-color: #F8DDE5;
+      color: #493D45;
+      border: 1.5px solid #E99BB4;
+      padding: 10px 24px;
+      font-family: 'Nunito', sans-serif;
+      font-weight: 600;
+      font-size: 14px;
+      border-radius: 9999px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    button:hover {
+      background-color: #E99BB4;
+      color: #FFFFFF;
+    }
+    @keyframes float {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-8px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="heart">💌</div>
+    <h1>koneksi terputus sebentar</h1>
+    <p>ruang alika sedang offline. jangan khawatir, kalau kamu sedang menulis, tulisanmu masih terjaga di memori.</p>
+    <button onclick="window.location.reload()">coba muat ulang ♡</button>
+  </div>
+</body>
+</html>

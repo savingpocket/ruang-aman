@@ -1,0 +1,77 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile representing sender or recipient",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["sender", "recipient"] },
+        "email": { "type": "string", "format": "email" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "email"]
+    },
+    "MessageMetadata": {
+      "title": "MessageMetadata",
+      "description": "Metadata for emotional letter sent to Alika (no message content)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "recipientId": { "type": "string" },
+        "emotionTags": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "readAt": { "type": "string", "format": "date-time" },
+        "clientRequestId": { "type": "string" },
+        "encryptionVersion": { "type": "string" }
+      },
+      "required": ["id", "senderId", "recipientId", "emotionTags", "createdAt", "clientRequestId", "encryptionVersion"]
+    },
+    "MessageContent": {
+      "title": "MessageContent",
+      "description": "Encrypted AES-256-GCM message content stored in protected vault",
+      "type": "object",
+      "properties": {
+        "messageId": { "type": "string" },
+        "ciphertext": { "type": "string" },
+        "nonce": { "type": "string" },
+        "authTag": { "type": "string" },
+        "encryptionVersion": { "type": "string" }
+      },
+      "required": ["messageId", "ciphertext", "nonce", "authTag", "encryptionVersion"]
+    },
+    "PushSubscription": {
+      "title": "PushSubscription",
+      "description": "Web push or FCM notification subscription record",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "endpoint": { "type": "string" },
+        "publicKey": { "type": "string" },
+        "authSecret": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "endpoint"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User accounts with role separation (sender vs recipient)"
+    },
+    "/messages/{messageId}": {
+      "schema": "MessageMetadata",
+      "description": "Non-sensitive letter metadata, timestamps, and read receipts"
+    },
+    "/messageContents/{messageId}": {
+      "schema": "MessageContent",
+      "description": "Protected AES-256-GCM encrypted message vault, locked against client read/write"
+    },
+    "/pushSubscriptions/{subscriptionId}": {
+      "schema": "PushSubscription",
+      "description": "Device push notification tokens"
+    }
+  }
+}

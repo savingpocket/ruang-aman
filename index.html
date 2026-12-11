@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Ruang Alika 💌</title>
+    <meta name="description" content="Ruang Alika - Surat cinta & pesan emosional privat satu arah dengan estetika tulisan tangan lembut." />
+    
+    <!-- OpenGraph & Twitter -->
+    <meta property="og:title" content="Ruang Alika 💌" />
+    <meta property="og:description" content="Ruang Alika - Surat cinta & pesan emosional privat satu arah dengan estetika tulisan tangan lembut." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/pwa-512x512.png" />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Ruang Alika 💌" />
+    <meta name="twitter:description" content="Ruang Alika - Surat cinta & pesan emosional privat satu arah dengan estetika tulisan tangan lembut." />
+
+    <!-- PWA & Mobile Web App meta tags -->
+    <meta name="theme-color" content="#FFF9F2" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1A1419" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Ruang Alika" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+
+    <!-- Google Fonts: Outfit (Futura-inspired geometric UI) & Caveat (Handwritten letters) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+    <!-- Prevent theme flash before React hydration -->
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('ruang_alika_theme');
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var theme = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+          document.documentElement.classList.toggle('dark', theme === 'dark');
+          document.documentElement.setAttribute('data-theme', theme);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="antialiased selection:bg-[#F8DDE5] selection:text-[#493D45] dark:selection:bg-[#E99BB4]/30 dark:selection:text-[#FAF0EC]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

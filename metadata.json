@@ -1,0 +1,8 @@
+{
+  "name": "Ruang Alika 💌",
+  "description": "Ruang Alika - Surat cinta & pesan emosional privat satu arah dengan estetika tulisan tangan lembut.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
