@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { encryptMessage, decryptMessage } from '../src/server/crypto.ts';
 import { secureStore } from '../src/server/storage.ts';
 import { buildPrivacySafePushPayload, isInvalidFcmTokenError } from '../src/server/fcm.ts';
+import { isExpiredWebPushStatus } from '../src/server/webPush.ts';
 
 async function runTestSuite() {
   console.log('--- Starting Ruang Aman Two-Way Async Messaging Test Suite ---');
@@ -291,10 +292,7 @@ async function runTestSuite() {
       messageId: 'msg_456',
     });
     assert.strictEqual(newMsgPayload.title, 'Ruang Aman');
-    assert.strictEqual(
-      newMsgPayload.body,
-      'Kamu menerima pesan baru. Ada seseorang yang ingin menyampaikan sesuatu kepadamu.'
-    );
+    assert.strictEqual(newMsgPayload.body, 'Kamu menerima pesan baru.');
     assert.strictEqual(newMsgPayload.data.conversation_id, 'conv_123');
     assert.strictEqual(newMsgPayload.data.message_id, 'msg_456');
     assert.strictEqual(newMsgPayload.data.url, '/?conversation=conv_123');
@@ -317,18 +315,25 @@ async function runTestSuite() {
     assert.strictEqual(isInvalidFcmTokenError('messaging/registration-token-not-registered'), true);
     assert.strictEqual(isInvalidFcmTokenError('messaging/invalid-registration-token'), true);
     assert.strictEqual(isInvalidFcmTokenError('messaging/internal-error'), false);
+
+    assert.strictEqual(isExpiredWebPushStatus(410), true);
+    assert.strictEqual(isExpiredWebPushStatus(404), true);
+    assert.strictEqual(isExpiredWebPushStatus(201), false);
   });
 
-  // 14. Service Worker background push & Firestore multi-device/settings rules verification
-  await test('14. Service Worker handles background push + deep-linking and Firestore rules protect devices & settings', () => {
+  // 14. Service Worker iOS 26 Web Push & Firestore push_subscriptions rules verification
+  await test('14. Service Worker handles iOS 26 Web Push, deep-linking, subscription rotation, and Firestore rules protect push_subscriptions', () => {
     const sw = fs.readFileSync('./public/sw.js', 'utf8');
     assert.ok(sw.includes("addEventListener('push'"));
     assert.ok(sw.includes("addEventListener('notificationclick'"));
+    assert.ok(sw.includes("addEventListener('pushsubscriptionchange'"));
+    assert.ok(sw.includes('validateSafeTargetUrl'));
     assert.ok(sw.includes('OPEN_CONVERSATION'));
     assert.ok(sw.includes("url.pathname.startsWith('/api/')"));
 
     const rules = fs.readFileSync('./firestore.rules', 'utf8');
     assert.ok(rules.includes('match /devices/{deviceId}'));
+    assert.ok(rules.includes('match /push_subscriptions/{deviceId}'));
     assert.ok(rules.includes('match /settings/{settingId}'));
     assert.ok(rules.includes('match /pushDeliveries/{deliveryId}'));
   });

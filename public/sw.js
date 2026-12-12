@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ruang-alika-shell-v2';
+const CACHE_NAME = 'ruang-alika-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -81,7 +81,7 @@ self.addEventListener('fetch', (event) => {
 });
 
 // =========================================================================
-// BACKGROUND WEB PUSH & FCM NOTIFICATION HANDLER (Android, iOS PWA, Desktop)
+// iOS 26 WEB PUSH PROTOCOL & FCM BACKGROUND NOTIFICATION HANDLER
 // =========================================================================
 function getGenericBodyByType(type) {
   if (type === 'NEW_REPLY') {
@@ -90,63 +90,78 @@ function getGenericBodyByType(type) {
   if (type === 'UNREAD_REMINDER') {
     return 'Ada pesan yang belum sempat kamu baca.';
   }
-  return 'Kamu menerima pesan baru. Ada seseorang yang ingin menyampaikan sesuatu kepadamu.';
+  if (type === 'TEST') {
+    return 'Notifikasi Ruang Aman aktif di perangkat ini.';
+  }
+  return 'Kamu menerima pesan baru.';
 }
 
-self.addEventListener('push', (event) => {
-  if (!event.data) return;
+function validateSafeTargetUrl(rawUrl, conversationId) {
+  if (conversationId && typeof conversationId === 'string') {
+    const cleanId = conversationId.trim();
+    if (/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+      return `/?conversation=${encodeURIComponent(cleanId)}`;
+    }
+  }
+  if (typeof rawUrl === 'string' && rawUrl.startsWith('/')) {
+    try {
+      const parsed = new URL(rawUrl, self.location.origin);
+      if (parsed.origin === self.location.origin) {
+        return parsed.pathname + parsed.search;
+      }
+    } catch {
+      return '/';
+    }
+  }
+  return '/';
+}
 
+// CRITICAL iOS Safari Rule: Every push event MUST immediately call showNotification().
+// Never drop a push silently on iOS, or Safari/APNs may revoke the subscription.
+self.addEventListener('push', (event) => {
   let payload = {};
-  try {
-    payload = event.data.json();
-  } catch {
-    payload = {};
+  if (event.data) {
+    try {
+      payload = event.data.json();
+    } catch {
+      try {
+        const text = event.data.text();
+        payload = text ? { body: text } : {};
+      } catch {
+        payload = {};
+      }
+    }
   }
 
-  const data = payload.data || {};
+  const data = payload.data || payload || {};
   const notification = payload.notification || {};
   const type = data.type || 'NEW_MESSAGE';
-  const conversationId = data.conversation_id || '';
-  const messageId = data.message_id || '';
-  const notificationId = data.notification_id || messageId || `ruang_aman_${Date.now()}`;
+  const conversationId = typeof data.conversation_id === 'string' ? data.conversation_id : '';
+  const messageId = typeof data.message_id === 'string' ? data.message_id : '';
+  const notificationId =
+    (typeof data.notification_id === 'string' && data.notification_id) ||
+    messageId ||
+    `ruang_aman_${Date.now()}`;
 
-  // Privacy-first: ALWAYS use generic copy, never expose private message content
+  // Privacy-first: ALWAYS use generic copy on Lock Screen, never expose private message content
   const title = notification.title || data.title || 'Ruang Aman';
   const body = notification.body || data.body || getGenericBodyByType(type);
-  const targetUrl = data.url || (conversationId ? `/?conversation=${encodeURIComponent(conversationId)}` : '/');
+  const targetUrl = validateSafeTargetUrl(data.url, conversationId);
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-      // Avoid noisy duplicate OS notification if user is actively focused on this exact thread
-      const isViewingSameThread = windowClients.some((client) => {
-        if (!client.focused && client.visibilityState !== 'visible') return false;
-        if (!conversationId) return false;
-        try {
-          const clientUrl = new URL(client.url);
-          return clientUrl.searchParams.get('conversation') === conversationId;
-        } catch {
-          return false;
-        }
-      });
-
-      if (isViewingSameThread) {
-        return;
-      }
-
-      return self.registration.showNotification(title, {
-        body,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
-        tag: `ruang-aman-${notificationId}`,
-        renotify: false,
-        data: {
-          type,
-          notification_id: notificationId,
-          conversation_id: conversationId,
-          message_id: messageId,
-          url: targetUrl,
-        },
-      });
+    self.registration.showNotification(title, {
+      body,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
+      tag: `ruang-aman-${notificationId}`,
+      renotify: false,
+      data: {
+        type,
+        notification_id: notificationId,
+        conversation_id: conversationId,
+        message_id: messageId,
+        url: targetUrl,
+      },
     })
   );
 });
@@ -155,10 +170,9 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const notifData = (event.notification && event.notification.data) || {};
-  const conversationId = notifData.conversation_id || '';
-  const targetUrl =
-    notifData.url ||
-    (conversationId ? `/?conversation=${encodeURIComponent(conversationId)}` : '/');
+  const conversationId =
+    typeof notifData.conversation_id === 'string' ? notifData.conversation_id : '';
+  const targetUrl = validateSafeTargetUrl(notifData.url, conversationId);
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
@@ -182,6 +196,23 @@ self.addEventListener('notificationclick', (event) => {
         return self.clients.openWindow(targetUrl);
       }
       return undefined;
+    })
+  );
+});
+
+// Handle browser/iOS push subscription key rotation gracefully
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        try {
+          client.postMessage({
+            type: 'PUSH_SUBSCRIPTION_CHANGED',
+          });
+        } catch {
+          // ignore
+        }
+      }
     })
   );
 });

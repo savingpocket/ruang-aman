@@ -35,6 +35,20 @@ rules_version = '2';
 //   - notify_unread_reminder: bool (required)
 //   - updated_at: timestamp (required)
 //
+// Subcollection: /users/{userId}/push_subscriptions/{deviceId}
+// Document ID: deviceId
+// Fields:
+//   - endpoint: string (required, https:// or http:// URL, max 2048 chars; prefer https://)
+//   - p256dh: string (required, 16..512 chars)
+//   - auth: string (required, 8..256 chars)
+//   - platform: string (required, 1..64 chars)
+//   - device_name: string (required, 1..128 chars)
+//   - created_at: timestamp (required, immutable)
+//   - updated_at: timestamp (required)
+//   - last_active_at: timestamp (required)
+//   - is_active: bool (required)
+//   NOTE: Never stores private VAPID keys (enforced by hasOnlyAllowedFields).
+//
 // Collection: /conversations/{conversationId}
 // Document ID: conversationId
 // Fields:
@@ -529,6 +543,48 @@ service cloud.firestore {
              data.updated_at is timestamp;
     }
 
+    function isValidWebPushSubscription(data) {
+      return hasOnlyAllowedFields([
+               'endpoint',
+               'p256dh',
+               'auth',
+               'platform',
+               'device_name',
+               'created_at',
+               'updated_at',
+               'last_active_at',
+               'is_active'
+             ]) &&
+             hasRequiredFields([
+               'endpoint',
+               'p256dh',
+               'auth',
+               'platform',
+               'device_name',
+               'created_at',
+               'updated_at',
+               'last_active_at',
+               'is_active'
+             ]) &&
+             isValidUrl(data.endpoint) &&
+             data.p256dh is string &&
+             data.p256dh.size() >= 16 &&
+             data.p256dh.size() <= 512 &&
+             data.auth is string &&
+             data.auth.size() >= 8 &&
+             data.auth.size() <= 256 &&
+             data.platform is string &&
+             data.platform.size() >= 1 &&
+             data.platform.size() <= 64 &&
+             data.device_name is string &&
+             data.device_name.size() >= 1 &&
+             data.device_name.size() <= 128 &&
+             data.created_at is timestamp &&
+             data.updated_at is timestamp &&
+             data.last_active_at is timestamp &&
+             data.is_active is bool;
+    }
+
     // ===============================================================
     // 1. Users Collection
     // ===============================================================
@@ -580,6 +636,22 @@ service cloud.firestore {
                          isValidNotificationSettings(request.resource.data);
 
         allow delete: if false;
+      }
+
+      // =============================================================
+      // 1c. User Web Push Subscriptions Subcollection (Owner-Only)
+      // =============================================================
+      match /push_subscriptions/{deviceId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidWebPushSubscription(request.resource.data);
+
+        allow update: if isOwner(userId) &&
+                         isValidWebPushSubscription(request.resource.data) &&
+                         areImmutableFieldsUnchanged(['created_at']);
+
+        allow delete: if isOwner(userId);
       }
     }
 

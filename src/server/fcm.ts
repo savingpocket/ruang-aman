@@ -2,6 +2,7 @@ import { initializeApp, getApps, cert, applicationDefault, type App } from 'fire
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
+import { sendStandardWebPush } from './webPush.js';
 
 export type PushNotificationType = 'NEW_MESSAGE' | 'NEW_REPLY' | 'UNREAD_REMINDER';
 
@@ -51,7 +52,7 @@ export function isFirebaseAdminConfigured(): boolean {
   );
 }
 
-function getFirebaseAdminApp(): App | null {
+export function getFirebaseAdminApp(): App | null {
   if (adminAppInstance) return adminAppInstance;
   if (adminInitAttempted) return null;
   adminInitAttempted = true;
@@ -101,7 +102,7 @@ export function buildPrivacySafePushPayload(params: {
   const notificationId = params.notificationId || `notif_${messageId}`;
   const title = 'Ruang Aman';
 
-  let body = 'Kamu menerima pesan baru. Ada seseorang yang ingin menyampaikan sesuatu kepadamu.';
+  let body = 'Kamu menerima pesan baru.';
   if (type === 'NEW_REPLY') {
     body = 'Kamu mendapatkan balasan baru.';
   } else if (type === 'UNREAD_REMINDER') {
@@ -302,7 +303,59 @@ export async function dispatchVerifiedFcmPush(params: {
     };
   }
 
-  // 7. Collect active recipient device tokens (multi-device support)
+  // 7. Build strictly privacy-safe payload (shared by Standard Web Push & FCM)
+  const payload = buildPrivacySafePushPayload({
+    type: params.type,
+    conversationId: params.conversationId,
+    messageId: params.messageId,
+  });
+
+  // 8A. Standard Web Push Protocol delivery (Prioritized for iPhone iOS 26 Home Screen Web App & Web Push subscribers)
+  const webSubsSnap = await dbAdmin
+    .collection('users')
+    .doc(recipientUid)
+    .collection('push_subscriptions')
+    .where('is_active', '==', true)
+    .get();
+
+  const notifiedDeviceIds = new Set<string>();
+  let webPushSuccessCount = 0;
+  let webPushFailureCount = 0;
+  let cleanedInvalidTokens = 0;
+
+  for (const subDoc of webSubsSnap.docs) {
+    if (params.senderDeviceId && subDoc.id === params.senderDeviceId) continue;
+    const subData = subDoc.data();
+    const endpoint = typeof subData.endpoint === 'string' ? subData.endpoint.trim() : '';
+    const p256dh = typeof subData.p256dh === 'string' ? subData.p256dh.trim() : '';
+    const authKey = typeof subData.auth === 'string' ? subData.auth.trim() : '';
+    if (!endpoint || !p256dh || !authKey) continue;
+
+    const outcome = await sendStandardWebPush(
+      { endpoint, p256dh, auth: authKey },
+      {
+        title: payload.title,
+        body: payload.body,
+        data: payload.data,
+      }
+    );
+
+    if (outcome.success) {
+      webPushSuccessCount++;
+      notifiedDeviceIds.add(subDoc.id);
+    } else {
+      webPushFailureCount++;
+      if (outcome.expired) {
+        await subDoc.ref.update({
+          is_active: false,
+          updated_at: FieldValue.serverTimestamp(),
+        });
+        cleanedInvalidTokens++;
+      }
+    }
+  }
+
+  // 8B. FCM Multicast delivery for Android/Desktop devices not already notified via Web Push
   const devicesSnap = await dbAdmin
     .collection('users')
     .doc(recipientUid)
@@ -318,11 +371,14 @@ export async function dispatchVerifiedFcmPush(params: {
     const token = typeof d.fcm_token === 'string' ? d.fcm_token.trim() : '';
     if (!token || seenTokens.has(token)) return;
     if (params.senderDeviceId && deviceDoc.id === params.senderDeviceId) return;
+    if (notifiedDeviceIds.has(deviceDoc.id)) return;
     seenTokens.add(token);
     tokenEntries.push({ deviceId: deviceDoc.id, token });
   });
 
-  if (tokenEntries.length === 0) {
+  const totalTargetDevices = webPushSuccessCount + webPushFailureCount + tokenEntries.length;
+
+  if (totalTargetDevices === 0) {
     await deliveryRef.update({
       status: 'NO_ACTIVE_DEVICES',
       updated_at: FieldValue.serverTimestamp(),
@@ -336,67 +392,74 @@ export async function dispatchVerifiedFcmPush(params: {
     };
   }
 
-  // 8. Build strictly privacy-safe FCM payload and dispatch via Multicast
-  const payload = buildPrivacySafePushPayload({
-    type: params.type,
-    conversationId: params.conversationId,
-    messageId: params.messageId,
-  });
+  let fcmSuccessCount = 0;
+  let fcmFailureCount = 0;
 
-  const multicastResponse = await messagingAdmin.sendEachForMulticast({
-    tokens: tokenEntries.map((e) => e.token),
-    data: payload.data,
-    webpush: {
-      headers: {
-        Urgency: 'high',
-        TTL: '86400',
+  if (tokenEntries.length > 0) {
+    const multicastResponse = await messagingAdmin.sendEachForMulticast({
+      tokens: tokenEntries.map((e) => e.token),
+      data: payload.data,
+      webpush: {
+        headers: {
+          Urgency: 'high',
+          TTL: '86400',
+        },
+        fcmOptions: {
+          link: payload.data.url,
+        },
       },
-      fcmOptions: {
-        link: payload.data.url,
-      },
-    },
-  });
+    });
 
-  // 9. Clean up invalid / unregistered tokens automatically
-  let cleanedInvalidTokens = 0;
-  const cleanupBatch = dbAdmin.batch();
+    fcmSuccessCount = multicastResponse.successCount;
+    fcmFailureCount = multicastResponse.failureCount;
 
-  multicastResponse.responses.forEach((resp, idx) => {
-    if (!resp.success && isInvalidFcmTokenError(resp.error?.code)) {
-      const stale = tokenEntries[idx];
-      if (stale) {
-        const staleRef = dbAdmin
-          .collection('users')
-          .doc(recipientUid)
-          .collection('devices')
-          .doc(stale.deviceId);
-        cleanupBatch.delete(staleRef);
-        cleanedInvalidTokens++;
+    // 9. Clean up invalid / unregistered FCM tokens automatically
+    const cleanupBatch = dbAdmin.batch();
+    let fcmCleaned = 0;
+
+    multicastResponse.responses.forEach((resp, idx) => {
+      if (!resp.success && isInvalidFcmTokenError(resp.error?.code)) {
+        const stale = tokenEntries[idx];
+        if (stale) {
+          const staleRef = dbAdmin
+            .collection('users')
+            .doc(recipientUid)
+            .collection('devices')
+            .doc(stale.deviceId);
+          cleanupBatch.delete(staleRef);
+          fcmCleaned++;
+          cleanedInvalidTokens++;
+        }
       }
-    }
-  });
+    });
 
-  if (cleanedInvalidTokens > 0) {
-    await cleanupBatch.commit();
+    if (fcmCleaned > 0) {
+      await cleanupBatch.commit();
+    }
   }
+
+  const totalSuccess = webPushSuccessCount + fcmSuccessCount;
+  const totalFailure = webPushFailureCount + fcmFailureCount;
 
   await deliveryRef.update({
     status: 'SENT',
     notification_id: payload.data.notification_id,
-    target_devices: tokenEntries.length,
-    success_count: multicastResponse.successCount,
-    failure_count: multicastResponse.failureCount,
+    target_devices: totalTargetDevices,
+    success_count: totalSuccess,
+    failure_count: totalFailure,
+    web_push_success_count: webPushSuccessCount,
+    fcm_success_count: fcmSuccessCount,
     cleaned_invalid_tokens: cleanedInvalidTokens,
     updated_at: FieldValue.serverTimestamp(),
   });
 
   return {
-    dispatched: multicastResponse.successCount > 0,
+    dispatched: totalSuccess > 0,
     configured: true,
     notificationId: payload.data.notification_id,
-    targetDevices: tokenEntries.length,
-    successCount: multicastResponse.successCount,
-    failureCount: multicastResponse.failureCount,
+    targetDevices: totalTargetDevices,
+    successCount: totalSuccess,
+    failureCount: totalFailure,
     cleanedInvalidTokens,
   };
 }

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Ruang Alika 💌",
-  "short_name": "Ruang Alika",
-  "description": "Surat cinta & pesan emosional privat satu arah dengan estetika tulisan tangan lembut.",
+  "name": "Ruang Aman",
+  "short_name": "Ruang Aman",
+  "description": "Ruang komunikasi pribadi dua arah yang tenang, aman, dan permanen.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

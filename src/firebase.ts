@@ -18,6 +18,11 @@ export const firebaseConfig: FirebaseOptions = {
 export const firebaseVapidKey: string =
   env.VITE_FIREBASE_VAPID_KEY || fallbackConfig.vapidKey || '';
 
+export const webPushVapidPublicKey: string =
+  env.VITE_WEB_PUSH_VAPID_PUBLIC_KEY ||
+  (fallbackConfig as { webPushVapidPublicKey?: string }).webPushVapidPublicKey ||
+  '';
+
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // Connected to Cloud Firestore (default) database for ruang-aman-1bc19

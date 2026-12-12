@@ -49,6 +49,11 @@ export default function App() {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const activeConversationIdRef = useRef<string | null>(null);
   const pendingDeepLinkConvIdRef = useRef<string | null>(null);
+  const currentUserRef = useRef<AppUser | null>(null);
+
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   // Sync activeConversationId into ref and URL query param (so Service Worker suppresses duplicate OS push when viewing same thread)
   useEffect(() => {
@@ -87,6 +92,8 @@ export default function App() {
         pendingDeepLinkConvIdRef.current = data.conversationId;
         setActiveTab('inbox');
         setActiveConversationId(data.conversationId);
+      } else if (data && data.type === 'PUSH_SUBSCRIPTION_CHANGED' && currentUserRef.current) {
+        refreshCurrentDevicePushRegistration(currentUserRef.current).catch(() => {});
       }
     };
 

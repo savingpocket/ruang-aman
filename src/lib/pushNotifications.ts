@@ -17,7 +17,7 @@ import {
   isSupported as isMessagingSupported,
   type MessagePayload,
 } from 'firebase/messaging';
-import { app, auth, db, firebaseVapidKey } from '../firebase.js';
+import { app, auth, db, firebaseVapidKey, webPushVapidPublicKey } from '../firebase.js';
 import type { AppUser } from './conversationService.js';
 
 export interface UserDeviceRecord {
@@ -28,6 +28,19 @@ export interface UserDeviceRecord {
   created_at: string;
   last_active_at: string;
   notification_enabled: boolean;
+}
+
+export interface WebPushSubscriptionRecord {
+  device_id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  platform: string;
+  device_name: string;
+  created_at: string;
+  updated_at: string;
+  last_active_at: string;
+  is_active: boolean;
 }
 
 export interface NotificationPreferences {
@@ -41,12 +54,14 @@ export interface NotificationPreferences {
 export interface DeviceEnvironmentInfo {
   platform: string;
   browser: string;
+  deviceName: string;
   isIOS: boolean;
   isAndroid: boolean;
   isStandalonePWA: boolean;
   isPushApiAvailable: boolean;
   permission: NotificationPermission | 'unsupported';
   vapidConfigured: boolean;
+  webPushVapidConfigured: boolean;
 }
 
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
@@ -73,6 +88,18 @@ function timestampToIso(value: unknown): string {
   return new Date().toISOString();
 }
 
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const buffer = new ArrayBuffer(rawData.length);
+  const outputArray = new Uint8Array(buffer);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 /**
  * Generates or retrieves a stable, non-sensitive per-browser device identifier.
  */
@@ -97,12 +124,14 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
     return {
       platform: 'Desktop',
       browser: 'Unknown',
+      deviceName: 'Desktop Browser',
       isIOS: false,
       isAndroid: false,
       isStandalonePWA: false,
       isPushApiAvailable: false,
       permission: 'unsupported',
       vapidConfigured: Boolean(firebaseVapidKey),
+      webPushVapidConfigured: Boolean(webPushVapidPublicKey),
     };
   }
 
@@ -112,12 +141,12 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
 
-  let platform = 'Desktop';
-  if (isIOS) platform = 'iPhone / iPad (iOS)';
-  else if (isAndroid) platform = 'Android';
-  else if (/Mac/i.test(ua)) platform = 'macOS';
-  else if (/Win/i.test(ua)) platform = 'Windows';
-  else if (/Linux/i.test(ua)) platform = 'Linux';
+  let platform = 'desktop';
+  if (isIOS) platform = 'ios';
+  else if (isAndroid) platform = 'android';
+  else if (/Mac/i.test(ua)) platform = 'macos';
+  else if (/Win/i.test(ua)) platform = 'windows';
+  else if (/Linux/i.test(ua)) platform = 'linux';
 
   let browser = 'Browser';
   if (/Edg\//i.test(ua)) browser = 'Edge';
@@ -131,6 +160,16 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
     (typeof window.matchMedia === 'function' &&
       window.matchMedia('(display-mode: standalone)').matches);
 
+  const deviceName = isIOS
+    ? isStandalonePWA
+      ? 'iPhone (Home Screen Web App)'
+      : 'iPhone (Safari)'
+    : isAndroid
+      ? isStandalonePWA
+        ? `Android PWA (${browser})`
+        : `Android (${browser})`
+      : `${platform.toUpperCase()} (${browser})`;
+
   const isPushApiAvailable =
     'Notification' in window &&
     'serviceWorker' in navigator &&
@@ -140,61 +179,112 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
     'Notification' in window ? Notification.permission : 'unsupported';
 
   return {
-    platform,
+    platform: isIOS && isStandalonePWA ? 'ios-pwa' : platform,
     browser,
+    deviceName,
     isIOS,
     isAndroid,
     isStandalonePWA,
     isPushApiAvailable,
     permission,
     vapidConfigured: Boolean(firebaseVapidKey),
+    webPushVapidConfigured: Boolean(webPushVapidPublicKey),
   };
 }
 
 /**
- * Ensures the unified Service Worker `/sw.js` is registered and ready for FCM.
+ * Ensures the unified Service Worker `/sw.js` is registered and active.
  */
 async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistration> {
   if (!('serviceWorker' in navigator)) {
     throw new Error('Browser ini belum mendukung Service Worker untuk push notification.');
   }
   const existing = await navigator.serviceWorker.getRegistration('/sw.js');
-  if (existing) {
-    return existing;
+  if (!existing) {
+    await navigator.serviceWorker.register('/sw.js', { scope: '/' });
   }
-  return navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  return navigator.serviceWorker.ready;
 }
 
 /**
- * Requests browser Notification permission (must be triggered by explicit user action),
- * obtains the FCM registration token via unified `/sw.js`, and saves it under
- * `users/{user_id}/devices/{device_id}` in Firestore.
+ * Subscribes the current browser/PWA using the standard Web Push API (RFC 8291 + VAPID)
+ * and sends the subscription to the authenticated backend endpoint `/api/push/web-subscribe`
+ * to store under `users/{user_id}/push_subscriptions/{device_id}`.
+ */
+async function subscribeStandardWebPush(
+  swRegistration: ServiceWorkerRegistration,
+  envInfo: DeviceEnvironmentInfo
+): Promise<{ subscribed: boolean; deviceId: string }> {
+  if (!webPushVapidPublicKey) {
+    throw new Error('VAPID Public Key Web Push belum dikonfigurasi.');
+  }
+
+  let subscription = await swRegistration.pushManager.getSubscription();
+  if (!subscription) {
+    subscription = await swRegistration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(webPushVapidPublicKey),
+    });
+  }
+
+  const json = subscription.toJSON();
+  const endpoint = json.endpoint || subscription.endpoint;
+  const p256dh = json.keys?.p256dh || '';
+  const authSecret = json.keys?.auth || '';
+
+  if (!endpoint || !p256dh || !authSecret) {
+    throw new Error('Gagal membaca endpoint dan encryption keys dari Push Subscription.');
+  }
+
+  const firebaseUser = auth.currentUser;
+  if (!firebaseUser) {
+    throw new Error('Sesi autentikasi tidak ditemukan. Silakan masuk kembali.');
+  }
+  const idToken = await firebaseUser.getIdToken();
+  const deviceId = getOrCreateDeviceId();
+
+  const res = await fetch('/api/push/web-subscribe', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({
+      deviceId,
+      endpoint,
+      p256dh,
+      auth: authSecret,
+      platform: envInfo.platform,
+      deviceName: envInfo.deviceName,
+    }),
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.error || 'Gagal menyimpan Web Push subscription ke server.');
+  }
+
+  return { subscribed: true, deviceId };
+}
+
+/**
+ * Requests Notification permission via explicit user button interaction,
+ * registers standard Web Push subscription (prioritized for iPhone iOS 26 Home Screen Web App),
+ * keeps Android/Desktop FCM token registration working, and dispatches a real test notification.
  */
 export async function enablePushNotificationsForDevice(
   user: AppUser
-): Promise<{ deviceId: string; permission: NotificationPermission }> {
+): Promise<{ deviceId: string; permission: NotificationPermission; testPushSent: boolean }> {
   const envInfo = detectDeviceEnvironment();
 
   if (envInfo.isIOS && !envInfo.isStandalonePWA) {
     throw new Error(
-      'Di iPhone/iPad (iOS 16.4+), instal Ruang Aman ke Home Screen terlebih dahulu melalui tombol Share → Add to Home Screen, lalu aktifkan notifikasi dari aplikasi Home Screen.'
+      'Di iPhone (iOS 26), tambahkan Ruang Aman ke Home Screen terlebih dahulu lewat Safari → Share → Add to Home Screen dengan opsi "Open as Web App" aktif, lalu buka dari ikon Home Screen.'
     );
   }
 
   if (!envInfo.isPushApiAvailable) {
     throw new Error('Browser atau perangkat ini belum mendukung Web Push Notification.');
-  }
-
-  const supported = await isMessagingSupported().catch(() => false);
-  if (!supported) {
-    throw new Error('Firebase Cloud Messaging tidak didukung pada konteks browser ini (pastikan menggunakan HTTPS).');
-  }
-
-  const vapidKey = firebaseVapidKey;
-  if (!vapidKey) {
-    throw new Error(
-      'VITE_FIREBASE_VAPID_KEY belum dikonfigurasi. Tambahkan Web Push certificate key dari Firebase Console → Cloud Messaging.'
-    );
   }
 
   const permission =
@@ -211,38 +301,56 @@ export async function enablePushNotificationsForDevice(
   }
 
   const swRegistration = await getReadyServiceWorkerRegistration();
-  const messaging = getMessaging(app);
-  const fcmToken = await getToken(messaging, {
-    vapidKey,
-    serviceWorkerRegistration: swRegistration,
-  });
+  const deviceId = getOrCreateDeviceId();
 
-  if (!fcmToken) {
-    throw new Error('Gagal mendapatkan FCM registration token dari perangkat ini.');
+  // 1. Standard Web Push Protocol subscription (iOS 26 Home Screen Web App + all modern browsers)
+  let webPushSubscribed = false;
+  if (webPushVapidPublicKey) {
+    await subscribeStandardWebPush(swRegistration, envInfo);
+    webPushSubscribed = true;
   }
 
-  const deviceId = getOrCreateDeviceId();
-  const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
-  const existingSnap = await getDoc(deviceRef);
+  // 2. Keep FCM registration for Android/Desktop compatibility (never forced on iOS)
+  if (!envInfo.isIOS && firebaseVapidKey) {
+    try {
+      const supported = await isMessagingSupported().catch(() => false);
+      if (supported) {
+        const messaging = getMessaging(app);
+        const fcmToken = await getToken(messaging, {
+          vapidKey: firebaseVapidKey,
+          serviceWorkerRegistration: swRegistration,
+        });
 
-  if (existingSnap.exists()) {
-    await updateDoc(deviceRef, {
-      fcm_token: fcmToken,
-      platform: envInfo.platform,
-      browser: envInfo.browser,
-      last_active_at: serverTimestamp(),
-      notification_enabled: true,
-    });
-  } else {
-    await setDoc(deviceRef, {
-      device_id: deviceId,
-      fcm_token: fcmToken,
-      platform: envInfo.platform,
-      browser: envInfo.browser,
-      created_at: serverTimestamp(),
-      last_active_at: serverTimestamp(),
-      notification_enabled: true,
-    });
+        if (fcmToken) {
+          const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
+          const existingSnap = await getDoc(deviceRef);
+          if (existingSnap.exists()) {
+            await updateDoc(deviceRef, {
+              fcm_token: fcmToken,
+              platform: envInfo.platform,
+              browser: envInfo.browser,
+              last_active_at: serverTimestamp(),
+              notification_enabled: true,
+            });
+          } else {
+            await setDoc(deviceRef, {
+              device_id: deviceId,
+              fcm_token: fcmToken,
+              platform: envInfo.platform,
+              browser: envInfo.browser,
+              created_at: serverTimestamp(),
+              last_active_at: serverTimestamp(),
+              notification_enabled: true,
+            });
+          }
+        }
+      }
+    } catch {
+      // Non-fatal if standard Web Push already succeeded
+      if (!webPushSubscribed) {
+        throw new Error('Gagal mendaftarkan perangkat untuk push notification.');
+      }
+    }
   }
 
   // Ensure notification preferences document exists for this user
@@ -260,44 +368,91 @@ export async function enablePushNotificationsForDevice(
     });
   }
 
-  return { deviceId, permission };
+  // 3. Send real Web Push test notification so user immediately confirms it works
+  let testPushSent = false;
+  if (webPushSubscribed) {
+    try {
+      const testRes = await sendTestPushToCurrentDevice();
+      testPushSent = testRes.success;
+    } catch {
+      testPushSent = false;
+    }
+  }
+
+  return { deviceId, permission, testPushSent };
 }
 
 /**
- * Silently refreshes the current device's FCM token & `last_active_at` on app start
- * if notification permission is already granted and this device was previously registered.
+ * Sends a real Web Push test notification to the current device via `/api/push/test`.
+ */
+export async function sendTestPushToCurrentDevice(): Promise<{ success: boolean; error?: string }> {
+  const firebaseUser = auth.currentUser;
+  if (!firebaseUser) {
+    throw new Error('Sesi autentikasi tidak ditemukan.');
+  }
+  const idToken = await firebaseUser.getIdToken();
+  const deviceId = getOrCreateDeviceId();
+
+  const res = await fetch('/api/push/test', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify({ deviceId }),
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Gagal mengirim notifikasi percobaan.');
+  }
+  return { success: Boolean(data.success), error: data.error };
+}
+
+/**
+ * Silently refreshes the current device's Web Push subscription & FCM token on app start
+ * (or when Service Worker reports `PUSH_SUBSCRIPTION_CHANGED`) if permission is already granted.
  */
 export async function refreshCurrentDevicePushRegistration(user: AppUser): Promise<void> {
   const envInfo = detectDeviceEnvironment();
-  if (!envInfo.isPushApiAvailable || envInfo.permission !== 'granted' || !envInfo.vapidConfigured) {
+  if (!envInfo.isPushApiAvailable || envInfo.permission !== 'granted') {
     return;
   }
 
   try {
+    const swRegistration = await getReadyServiceWorkerRegistration();
     const deviceId = getOrCreateDeviceId();
-    const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
-    const snap = await getDoc(deviceRef);
-    if (!snap.exists() || snap.data().notification_enabled === false) {
-      return;
+
+    // Refresh Standard Web Push subscription if already subscribed
+    if (webPushVapidPublicKey) {
+      const existingSub = await swRegistration.pushManager.getSubscription();
+      if (existingSub) {
+        await subscribeStandardWebPush(swRegistration, envInfo).catch(() => {});
+      }
     }
 
-    const supported = await isMessagingSupported().catch(() => false);
-    if (!supported) return;
-
-    const swRegistration = await getReadyServiceWorkerRegistration();
-    const messaging = getMessaging(app);
-    const token = await getToken(messaging, {
-      vapidKey: firebaseVapidKey,
-      serviceWorkerRegistration: swRegistration,
-    });
-
-    if (token) {
-      await updateDoc(deviceRef, {
-        fcm_token: token,
-        platform: envInfo.platform,
-        browser: envInfo.browser,
-        last_active_at: serverTimestamp(),
-      });
+    // Refresh Android/Desktop FCM token if previously registered
+    if (!envInfo.isIOS && firebaseVapidKey) {
+      const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
+      const snap = await getDoc(deviceRef);
+      if (snap.exists() && snap.data().notification_enabled !== false) {
+        const supported = await isMessagingSupported().catch(() => false);
+        if (supported) {
+          const messaging = getMessaging(app);
+          const token = await getToken(messaging, {
+            vapidKey: firebaseVapidKey,
+            serviceWorkerRegistration: swRegistration,
+          });
+          if (token) {
+            await updateDoc(deviceRef, {
+              fcm_token: token,
+              platform: envInfo.platform,
+              browser: envInfo.browser,
+              last_active_at: serverTimestamp(),
+            });
+          }
+        }
+      }
     }
   } catch {
     // Non-fatal background refresh
@@ -305,13 +460,31 @@ export async function refreshCurrentDevicePushRegistration(user: AppUser): Promi
 }
 
 /**
- * On logout: disables push notification registration for ONLY the current device,
+ * On logout: deactivates ONLY the current device's Web Push subscription and FCM device record,
  * leaving all other devices registered to this account untouched.
  */
 export async function deactivateCurrentDeviceOnLogout(user: AppUser | null): Promise<void> {
   if (!user) return;
+  const deviceId = getOrCreateDeviceId();
+
   try {
-    const deviceId = getOrCreateDeviceId();
+    const firebaseUser = auth.currentUser;
+    if (firebaseUser) {
+      const idToken = await firebaseUser.getIdToken();
+      await fetch('/api/push/web-unsubscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ deviceId }),
+      }).catch(() => {});
+    }
+  } catch {
+    // Never block logout
+  }
+
+  try {
     const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
     const snap = await getDoc(deviceRef);
     if (snap.exists()) {
@@ -343,6 +516,62 @@ export async function removeRegisteredDevice(
 ): Promise<void> {
   const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
   await deleteDoc(deviceRef);
+}
+
+export async function setWebPushSubscriptionActive(
+  user: AppUser,
+  deviceId: string,
+  isActive: boolean
+): Promise<void> {
+  const subRef = doc(db, 'users', user.uid, 'push_subscriptions', deviceId);
+  await updateDoc(subRef, {
+    is_active: isActive,
+    updated_at: serverTimestamp(),
+    last_active_at: serverTimestamp(),
+  });
+}
+
+export async function removeWebPushSubscription(
+  user: AppUser,
+  deviceId: string
+): Promise<void> {
+  const subRef = doc(db, 'users', user.uid, 'push_subscriptions', deviceId);
+  await deleteDoc(subRef);
+}
+
+export function subscribeUserWebPushSubscriptions(
+  user: AppUser,
+  onUpdate: (subs: WebPushSubscriptionRecord[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'users', user.uid, 'push_subscriptions'),
+    (snapshot) => {
+      const subs: WebPushSubscriptionRecord[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            device_id: d.id,
+            endpoint: String(data.endpoint || ''),
+            p256dh: String(data.p256dh || ''),
+            auth: String(data.auth || ''),
+            platform: String(data.platform || 'web'),
+            device_name: String(data.device_name || 'Perangkat Web'),
+            created_at: timestampToIso(data.created_at),
+            updated_at: timestampToIso(data.updated_at || data.created_at),
+            last_active_at: timestampToIso(data.last_active_at || data.updated_at || data.created_at),
+            is_active: data.is_active !== false,
+          };
+        })
+        .sort(
+          (a, b) =>
+            new Date(b.last_active_at).getTime() - new Date(a.last_active_at).getTime()
+        );
+      onUpdate(subs);
+    },
+    () => {
+      onUpdate([]);
+    }
+  );
 }
 
 export function subscribeUserDevices(
@@ -420,7 +649,7 @@ export async function saveNotificationPreferences(
 
 /**
  * Triggers the trusted backend server to validate Firestore membership & message ownership
- * and dispatch real FCM push notifications to all active devices of the recipient.
+ * and dispatch real Web Push (iOS 26) + FCM push notifications to all active devices of the recipient.
  */
 export async function triggerServerPushNotification(params: {
   conversationId: string;

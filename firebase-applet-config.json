@@ -7,5 +7,6 @@
   "storageBucket": "ruang-aman-1bc19.firebasestorage.app",
   "messagingSenderId": "1085915549622",
   "measurementId": "G-1RG6CC4XMC",
-  "vapidKey": "BKPtx25ztRis-GQAn-pjCvHgW3G9oRj6atDcPT2zoGwBmPulyHbKaFwRJqGdr3LaujyzKHarAfdjeWtFlp9SKUA"
+  "vapidKey": "BKPtx25ztRis-GQAn-pjCvHgW3G9oRj6atDcPT2zoGwBmPulyHbKaFwRJqGdr3LaujyzKHarAfdjeWtFlp9SKUA",
+  "webPushVapidPublicKey": "BGf7MAQoiJxQC-frF7hbg-BxWQ_Tiajq88Rlud_7nAcb0UjIYniMdS0LlJfr2YogDMfSHX_xcBeI57jn076vB7s"
 }

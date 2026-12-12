@@ -121,6 +121,10 @@
       "schema": "UserDevice",
       "description": "Multi-device FCM registration tokens and per-device notification state"
     },
+    "/users/{userId}/push_subscriptions/{deviceId}": {
+      "schema": "WebPushSubscription",
+      "description": "Standard Web Push Protocol subscriptions (endpoint, p256dh, auth) for iOS 26 Home Screen Web App & browsers"
+    },
     "/users/{userId}/settings/notifications": {
       "schema": "NotificationSettings",
       "description": "Per-account push notification preferences"

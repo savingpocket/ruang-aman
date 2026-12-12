@@ -5,6 +5,12 @@ import {
   isFirebaseAdminConfigured,
   type PushNotificationType,
 } from './fcm.ts';
+import {
+  isWebPushConfigured,
+  saveVerifiedWebPushSubscription,
+  deactivateVerifiedWebPushSubscription,
+  sendVerifiedTestWebPush,
+} from './webPush.ts';
 
 export const apiRouter = Router();
 
@@ -283,8 +289,77 @@ apiRouter.get('/push/status', async (_req: Request, res: Response) => {
   }
   res.json({
     fcmAdminConfigured: isFirebaseAdminConfigured(),
+    webPushConfigured: isWebPushConfigured(),
     vapidConfigured,
   });
+});
+
+// 9b. Register authenticated Web Push Subscription (iOS 26 Home Screen Web App & standard Push API)
+apiRouter.post('/push/web-subscribe', async (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+/i.test(authHeader)) {
+    return res.status(401).json({ error: 'Firebase ID token diperlukan.' });
+  }
+  const idToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const { deviceId, endpoint, p256dh, auth, platform, deviceName } = req.body || {};
+
+  try {
+    const result = await saveVerifiedWebPushSubscription({
+      idToken,
+      deviceId: String(deviceId || ''),
+      endpoint: String(endpoint || ''),
+      p256dh: String(p256dh || ''),
+      auth: String(auth || ''),
+      platform: String(platform || 'web'),
+      deviceName: String(deviceName || 'Perangkat Web'),
+    });
+    return res.status(201).json(result);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal menyimpan Web Push subscription.';
+    return res.status(400).json({ error: msg });
+  }
+});
+
+// 9c. Deactivate ONLY current device's Web Push Subscription on logout
+apiRouter.post('/push/web-unsubscribe', async (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+/i.test(authHeader)) {
+    return res.status(401).json({ error: 'Firebase ID token diperlukan.' });
+  }
+  const idToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const { deviceId } = req.body || {};
+  if (!deviceId || typeof deviceId !== 'string') {
+    return res.status(400).json({ error: 'deviceId diperlukan.' });
+  }
+
+  try {
+    const result = await deactivateVerifiedWebPushSubscription({ idToken, deviceId });
+    return res.json(result);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal menonaktifkan Web Push subscription.';
+    return res.status(400).json({ error: msg });
+  }
+});
+
+// 9d. Send real Web Push test notification to current authenticated device
+apiRouter.post('/push/test', async (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+/i.test(authHeader)) {
+    return res.status(401).json({ error: 'Firebase ID token diperlukan.' });
+  }
+  const idToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const { deviceId } = req.body || {};
+  if (!deviceId || typeof deviceId !== 'string') {
+    return res.status(400).json({ error: 'deviceId diperlukan.' });
+  }
+
+  try {
+    const result = await sendVerifiedTestWebPush({ idToken, deviceId });
+    return res.json(result);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal mengirim notifikasi percobaan.';
+    return res.status(400).json({ error: msg });
+  }
 });
 
 // 10. Verified Server-side FCM Push Dispatch (verifies Firebase ID token, Firestore membership, idempotency)
