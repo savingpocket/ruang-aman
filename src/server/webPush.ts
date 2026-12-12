@@ -103,11 +103,18 @@ export async function sendStandardWebPush(
       typeof err === 'object' && err !== null && 'statusCode' in err
         ? Number((err as { statusCode?: unknown }).statusCode)
         : undefined;
-    const message = err instanceof Error ? err.message : 'Web Push delivery failed';
+    const bodyText =
+      typeof err === 'object' && err !== null && 'body' in err
+        ? String((err as { body?: unknown }).body || '').slice(0, 140)
+        : '';
+    const baseMsg = err instanceof Error ? err.message : 'Web Push delivery failed';
+    const message = statusCode
+      ? `${baseMsg} (HTTP ${statusCode}${bodyText ? `: ${bodyText}` : ''})`
+      : baseMsg;
 
     return {
       success: false,
-      expired: isExpiredWebPushStatus(statusCode),
+      expired: isExpiredWebPushStatus(statusCode) || statusCode === 401 || statusCode === 403,
       statusCode,
       error: message,
     };

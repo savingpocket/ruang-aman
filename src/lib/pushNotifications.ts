@@ -206,10 +206,18 @@ async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistr
   return navigator.serviceWorker.ready;
 }
 
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * Subscribes the current browser/PWA using the standard Web Push API (RFC 8291 + VAPID)
- * and sends the subscription to the authenticated backend endpoint `/api/push/web-subscribe`
- * to store under `users/{user_id}/push_subscriptions/{device_id}`.
+ * and saves the subscription directly to Firestore `users/{user_id}/push_subscriptions/{device_id}`.
+ * Automatically replaces any stale subscription bound to a different VAPID key (fixes 403 VapidPkHashMismatch).
  */
 async function subscribeStandardWebPush(
   user: AppUser,
@@ -220,11 +228,25 @@ async function subscribeStandardWebPush(
     throw new Error('VAPID Public Key Web Push belum dikonfigurasi.');
   }
 
+  const expectedKey = urlBase64ToUint8Array(webPushVapidPublicKey);
   let subscription = await swRegistration.pushManager.getSubscription();
+
+  if (subscription) {
+    const existingKeyBuf = subscription.options?.applicationServerKey;
+    const keyMatches =
+      existingKeyBuf instanceof ArrayBuffer &&
+      uint8ArraysEqual(new Uint8Array(existingKeyBuf), expectedKey);
+
+    if (!keyMatches) {
+      await subscription.unsubscribe().catch(() => {});
+      subscription = null;
+    }
+  }
+
   if (!subscription) {
     subscription = await swRegistration.pushManager.subscribe({
       userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(webPushVapidPublicKey),
+      applicationServerKey: expectedKey,
     });
   }
 
@@ -305,52 +327,45 @@ export async function enablePushNotificationsForDevice(
   const swRegistration = await getReadyServiceWorkerRegistration();
   const deviceId = getOrCreateDeviceId();
 
-  // 1. Standard Web Push Protocol subscription (iOS 26 Home Screen Web App + all modern browsers)
+  // 1. Standard Web Push Protocol subscription (works natively on iOS 26 PWA, Android Chrome, and Desktop)
+  // NOTE: Do NOT call Firebase getToken() with a different VAPID key on the same /sw.js registration,
+  // as a Service Worker can only hold one PushSubscription bound to one VAPID applicationServerKey.
   let webPushSubscribed = false;
   if (webPushVapidPublicKey) {
     await subscribeStandardWebPush(user, swRegistration, envInfo);
     webPushSubscribed = true;
-  }
+  } else if (!envInfo.isIOS && firebaseVapidKey) {
+    // Fallback to FCM only when standard Web Push VAPID key is not configured
+    const supported = await isMessagingSupported().catch(() => false);
+    if (supported) {
+      const messaging = getMessaging(app);
+      const fcmToken = await getToken(messaging, {
+        vapidKey: firebaseVapidKey,
+        serviceWorkerRegistration: swRegistration,
+      });
 
-  // 2. Keep FCM registration for Android/Desktop compatibility (never forced on iOS)
-  if (!envInfo.isIOS && firebaseVapidKey) {
-    try {
-      const supported = await isMessagingSupported().catch(() => false);
-      if (supported) {
-        const messaging = getMessaging(app);
-        const fcmToken = await getToken(messaging, {
-          vapidKey: firebaseVapidKey,
-          serviceWorkerRegistration: swRegistration,
-        });
-
-        if (fcmToken) {
-          const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
-          const existingSnap = await getDoc(deviceRef);
-          if (existingSnap.exists()) {
-            await updateDoc(deviceRef, {
-              fcm_token: fcmToken,
-              platform: envInfo.platform,
-              browser: envInfo.browser,
-              last_active_at: serverTimestamp(),
-              notification_enabled: true,
-            });
-          } else {
-            await setDoc(deviceRef, {
-              device_id: deviceId,
-              fcm_token: fcmToken,
-              platform: envInfo.platform,
-              browser: envInfo.browser,
-              created_at: serverTimestamp(),
-              last_active_at: serverTimestamp(),
-              notification_enabled: true,
-            });
-          }
+      if (fcmToken) {
+        const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
+        const existingSnap = await getDoc(deviceRef);
+        if (existingSnap.exists()) {
+          await updateDoc(deviceRef, {
+            fcm_token: fcmToken,
+            platform: envInfo.platform,
+            browser: envInfo.browser,
+            last_active_at: serverTimestamp(),
+            notification_enabled: true,
+          });
+        } else {
+          await setDoc(deviceRef, {
+            device_id: deviceId,
+            fcm_token: fcmToken,
+            platform: envInfo.platform,
+            browser: envInfo.browser,
+            created_at: serverTimestamp(),
+            last_active_at: serverTimestamp(),
+            notification_enabled: true,
+          });
         }
-      }
-    } catch {
-      // Non-fatal if standard Web Push already succeeded
-      if (!webPushSubscribed) {
-        throw new Error('Gagal mendaftarkan perangkat untuk push notification.');
       }
     }
   }
@@ -425,16 +440,13 @@ export async function refreshCurrentDevicePushRegistration(user: AppUser): Promi
     const swRegistration = await getReadyServiceWorkerRegistration();
     const deviceId = getOrCreateDeviceId();
 
-    // Refresh Standard Web Push subscription if already subscribed
+    // Refresh Standard Web Push subscription if already subscribed (re-subscribes if VAPID key changed)
     if (webPushVapidPublicKey) {
       const existingSub = await swRegistration.pushManager.getSubscription();
       if (existingSub) {
         await subscribeStandardWebPush(user, swRegistration, envInfo).catch(() => {});
       }
-    }
-
-    // Refresh Android/Desktop FCM token if previously registered
-    if (!envInfo.isIOS && firebaseVapidKey) {
+    } else if (!envInfo.isIOS && firebaseVapidKey) {
       const deviceRef = doc(db, 'users', user.uid, 'devices', deviceId);
       const snap = await getDoc(deviceRef);
       if (snap.exists() && snap.data().notification_enabled !== false) {
