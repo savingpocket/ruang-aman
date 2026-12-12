@@ -17,7 +17,7 @@ import {
   isSupported as isMessagingSupported,
   type MessagePayload,
 } from 'firebase/messaging';
-import { app, auth, db } from '../firebase.js';
+import { app, auth, db, firebaseVapidKey } from '../firebase.js';
 import type { AppUser } from './conversationService.js';
 
 export interface UserDeviceRecord {
@@ -57,7 +57,6 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
 };
 
 const DEVICE_ID_STORAGE_KEY = 'ruang_aman_device_id';
-const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env ?? {};
 
 function timestampToIso(value: unknown): string {
   if (!value) return new Date().toISOString();
@@ -103,7 +102,7 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
       isStandalonePWA: false,
       isPushApiAvailable: false,
       permission: 'unsupported',
-      vapidConfigured: Boolean(env.VITE_FIREBASE_VAPID_KEY),
+      vapidConfigured: Boolean(firebaseVapidKey),
     };
   }
 
@@ -148,7 +147,7 @@ export function detectDeviceEnvironment(): DeviceEnvironmentInfo {
     isStandalonePWA,
     isPushApiAvailable,
     permission,
-    vapidConfigured: Boolean(env.VITE_FIREBASE_VAPID_KEY),
+    vapidConfigured: Boolean(firebaseVapidKey),
   };
 }
 
@@ -191,7 +190,7 @@ export async function enablePushNotificationsForDevice(
     throw new Error('Firebase Cloud Messaging tidak didukung pada konteks browser ini (pastikan menggunakan HTTPS).');
   }
 
-  const vapidKey = env.VITE_FIREBASE_VAPID_KEY;
+  const vapidKey = firebaseVapidKey;
   if (!vapidKey) {
     throw new Error(
       'VITE_FIREBASE_VAPID_KEY belum dikonfigurasi. Tambahkan Web Push certificate key dari Firebase Console → Cloud Messaging.'
@@ -288,7 +287,7 @@ export async function refreshCurrentDevicePushRegistration(user: AppUser): Promi
     const swRegistration = await getReadyServiceWorkerRegistration();
     const messaging = getMessaging(app);
     const token = await getToken(messaging, {
-      vapidKey: env.VITE_FIREBASE_VAPID_KEY,
+      vapidKey: firebaseVapidKey,
       serviceWorkerRegistration: swRegistration,
     });
 

@@ -6,5 +6,6 @@
   "firestoreDatabaseId": "(default)",
   "storageBucket": "ruang-aman-1bc19.firebasestorage.app",
   "messagingSenderId": "1085915549622",
-  "measurementId": "G-1RG6CC4XMC"
+  "measurementId": "G-1RG6CC4XMC",
+  "vapidKey": "BKPtx25ztRis-GQAn-pjCvHgW3G9oRj6atDcPT2zoGwBmPulyHbKaFwRJqGdr3LaujyzKHarAfdjeWtFlp9SKUA"
 }

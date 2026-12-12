@@ -15,6 +15,9 @@ export const firebaseConfig: FirebaseOptions = {
   measurementId: env.VITE_FIREBASE_MEASUREMENT_ID || fallbackConfig.measurementId || undefined,
 };
 
+export const firebaseVapidKey: string =
+  env.VITE_FIREBASE_VAPID_KEY || fallbackConfig.vapidKey || '';
+
 export const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 // Connected to Cloud Firestore (default) database for ruang-aman-1bc19

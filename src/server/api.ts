@@ -268,10 +268,22 @@ apiRouter.get('/push/notifications', authMiddleware, (req: AuthenticatedRequest,
 });
 
 // 9. Server-side FCM Push Configuration Status (safe metadata only, never exposes secrets)
-apiRouter.get('/push/status', (_req: Request, res: Response) => {
+apiRouter.get('/push/status', async (_req: Request, res: Response) => {
+  let vapidConfigured = Boolean(process.env.VITE_FIREBASE_VAPID_KEY);
+  if (!vapidConfigured) {
+    try {
+      const fs = await import('node:fs');
+      if (fs.existsSync('./firebase-applet-config.json')) {
+        const cfg = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
+        vapidConfigured = Boolean(cfg.vapidKey);
+      }
+    } catch {
+      // ignore
+    }
+  }
   res.json({
     fcmAdminConfigured: isFirebaseAdminConfigured(),
-    vapidConfigured: Boolean(process.env.VITE_FIREBASE_VAPID_KEY),
+    vapidConfigured,
   });
 });
 
