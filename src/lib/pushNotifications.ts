@@ -212,6 +212,7 @@ async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistr
  * to store under `users/{user_id}/push_subscriptions/{device_id}`.
  */
 async function subscribeStandardWebPush(
+  user: AppUser,
   swRegistration: ServiceWorkerRegistration,
   envInfo: DeviceEnvironmentInfo
 ): Promise<{ subscribed: boolean; deviceId: string }> {
@@ -236,32 +237,33 @@ async function subscribeStandardWebPush(
     throw new Error('Gagal membaca endpoint dan encryption keys dari Push Subscription.');
   }
 
-  const firebaseUser = auth.currentUser;
-  if (!firebaseUser) {
-    throw new Error('Sesi autentikasi tidak ditemukan. Silakan masuk kembali.');
-  }
-  const idToken = await firebaseUser.getIdToken();
   const deviceId = getOrCreateDeviceId();
+  const subRef = doc(db, 'users', user.uid, 'push_subscriptions', deviceId);
+  const existing = await getDoc(subRef);
 
-  const res = await fetch('/api/push/web-subscribe', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify({
-      deviceId,
+  if (existing.exists()) {
+    await updateDoc(subRef, {
       endpoint,
       p256dh,
       auth: authSecret,
-      platform: envInfo.platform,
-      deviceName: envInfo.deviceName,
-    }),
-  });
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.error || 'Gagal menyimpan Web Push subscription ke server.');
+      platform: envInfo.platform.slice(0, 64),
+      device_name: envInfo.deviceName.slice(0, 128),
+      updated_at: serverTimestamp(),
+      last_active_at: serverTimestamp(),
+      is_active: true,
+    });
+  } else {
+    await setDoc(subRef, {
+      endpoint,
+      p256dh,
+      auth: authSecret,
+      platform: envInfo.platform.slice(0, 64),
+      device_name: envInfo.deviceName.slice(0, 128),
+      created_at: serverTimestamp(),
+      updated_at: serverTimestamp(),
+      last_active_at: serverTimestamp(),
+      is_active: true,
+    });
   }
 
   return { subscribed: true, deviceId };
@@ -306,7 +308,7 @@ export async function enablePushNotificationsForDevice(
   // 1. Standard Web Push Protocol subscription (iOS 26 Home Screen Web App + all modern browsers)
   let webPushSubscribed = false;
   if (webPushVapidPublicKey) {
-    await subscribeStandardWebPush(swRegistration, envInfo);
+    await subscribeStandardWebPush(user, swRegistration, envInfo);
     webPushSubscribed = true;
   }
 
@@ -427,7 +429,7 @@ export async function refreshCurrentDevicePushRegistration(user: AppUser): Promi
     if (webPushVapidPublicKey) {
       const existingSub = await swRegistration.pushManager.getSubscription();
       if (existingSub) {
-        await subscribeStandardWebPush(swRegistration, envInfo).catch(() => {});
+        await subscribeStandardWebPush(user, swRegistration, envInfo).catch(() => {});
       }
     }
 
