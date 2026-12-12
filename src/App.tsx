@@ -9,9 +9,15 @@ import { RecipientMailbox } from './components/RecipientMailbox.js';
 import { LetterReaderModal } from './components/LetterReaderModal.js';
 import { OfflineIndicator } from './components/OfflineIndicator.js';
 import { FirebaseStatusModal } from './components/FirebaseStatusModal.js';
+import { NotificationSettingsModal } from './components/NotificationSettingsModal.js';
 import { useTheme } from './hooks/useTheme.js';
 import { testConnection } from './firebase.js';
 import { subscribeAuthState, logoutFirebase } from './lib/firebaseAuth.js';
+import {
+  refreshCurrentDevicePushRegistration,
+  deactivateCurrentDeviceOnLogout,
+  subscribeForegroundFcm,
+} from './lib/pushNotifications.js';
 import {
   syncUserSessionProfile,
   subscribeConversations,
@@ -33,12 +39,62 @@ export default function App() {
   const [navDirection, setNavDirection] = useState<NavDirection>('forward');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isFirebaseModalOpen, setIsFirebaseModalOpen] = useState<boolean>(false);
+  const [isNotifModalOpen, setIsNotifModalOpen] = useState<boolean>(false);
 
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [isLoadingConversations, setIsLoadingConversations] = useState<boolean>(false);
+  const [conversationsError, setConversationsError] = useState<string | null>(null);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [activeToastNotif, setActiveToastNotif] = useState<AppNotification | null>(null);
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const activeConversationIdRef = useRef<string | null>(null);
+  const pendingDeepLinkConvIdRef = useRef<string | null>(null);
+
+  // Sync activeConversationId into ref and URL query param (so Service Worker suppresses duplicate OS push when viewing same thread)
+  useEffect(() => {
+    activeConversationIdRef.current = activeConversationId;
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (activeConversationId) {
+        url.searchParams.set('conversation', activeConversationId);
+      } else {
+        url.searchParams.delete('conversation');
+      }
+      window.history.replaceState({}, '', url.pathname + url.search);
+    } catch {
+      // ignore history errors
+    }
+  }, [activeConversationId]);
+
+  // Capture initial ?conversation= deep-link & listen for Service Worker notificationclick messages
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const initialConv = params.get('conversation');
+      if (initialConv) {
+        pendingDeepLinkConvIdRef.current = initialConv;
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (data && data.type === 'OPEN_CONVERSATION' && typeof data.conversationId === 'string' && data.conversationId) {
+        pendingDeepLinkConvIdRef.current = data.conversationId;
+        setActiveTab('inbox');
+        setActiveConversationId(data.conversationId);
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, []);
 
   useEffect(() => {
     testConnection();
@@ -66,6 +122,8 @@ export default function App() {
         if (isMounted) {
           setCurrentUser(syncedUser);
           setActiveTab('inbox');
+          // Silently refresh FCM token & last_active_at if this device already enabled push
+          refreshCurrentDevicePushRegistration(syncedUser).catch(() => {});
         }
       } catch {
         // Fallback minimal profile if offline during initial session restore
@@ -98,42 +156,91 @@ export default function App() {
     if (!currentUser) return;
 
     setIsLoadingConversations(true);
+    setConversationsError(null);
     const unsubConvs = subscribeConversations(
       currentUser,
       (list) => {
         setConversations(list);
+        setConversationsError(null);
         setIsLoadingConversations(false);
+
+        // Apply pending deep-link only if user is an authorized participant of that thread
+        if (pendingDeepLinkConvIdRef.current) {
+          const targetId = pendingDeepLinkConvIdRef.current;
+          if (list.some((c) => c.id === targetId)) {
+            setActiveTab('inbox');
+            setActiveConversationId(targetId);
+            pendingDeepLinkConvIdRef.current = null;
+          }
+        }
       },
-      () => {
+      (err) => {
+        setConversationsError(err.message || 'Gagal memuat percakapan dari Firestore.');
         setIsLoadingConversations(false);
       }
     );
 
     const unsubNotifs = subscribeUnreadNotifications(currentUser, (notifs) => {
       for (const notif of notifs) {
-        if (!seenNotifIdsRef.current.has(notif.id)) {
-          seenNotifIdsRef.current.add(notif.id);
-          // Show privacy-safe notification (NEVER shows message content!)
-          setActiveToastNotif(notif);
-          if (
-            typeof window !== 'undefined' &&
-            'Notification' in window &&
-            Notification.permission === 'granted' &&
-            document.visibilityState === 'hidden'
-          ) {
-            new Notification('Ruang Aman', {
-              body: notif.body || 'Kamu menerima pesan baru di Ruang Aman.',
-              icon: '/pwa-192x192.png',
-            });
+        const dedupeKey = notif.message_id || notif.id;
+        if (!seenNotifIdsRef.current.has(dedupeKey)) {
+          seenNotifIdsRef.current.add(dedupeKey);
+          // Do not disturb user if they are already reading this exact thread
+          if (activeConversationIdRef.current === notif.conversation_id) {
+            continue;
           }
+          setActiveToastNotif(notif);
           break;
         }
       }
     });
 
+    // Listen for foreground FCM messages with deduplication against Firestore notifications
+    let unsubFcm: () => void = () => {};
+    let cancelled = false;
+    subscribeForegroundFcm((payload) => {
+      const data = payload.data || {};
+      const convId = data.conversation_id || '';
+      const msgId = data.message_id || '';
+      const dedupeKey = msgId || data.notification_id || '';
+      if (!dedupeKey || seenNotifIdsRef.current.has(dedupeKey)) return;
+      seenNotifIdsRef.current.add(dedupeKey);
+
+      if (convId && activeConversationIdRef.current === convId) {
+        return;
+      }
+
+      setActiveToastNotif({
+        id: data.notification_id || dedupeKey,
+        notification_id: data.notification_id || dedupeKey,
+        recipient_id: currentUser.uid,
+        recipient_email: currentUser.email,
+        sender_id: '',
+        conversation_id: convId,
+        message_id: msgId,
+        type: data.type === 'NEW_REPLY' ? 'NEW_REPLY' : 'NEW_MESSAGE',
+        title: data.title || 'Ruang Aman',
+        body:
+          data.body ||
+          (data.type === 'NEW_REPLY'
+            ? 'Kamu mendapatkan balasan baru.'
+            : 'Kamu menerima pesan baru. Ada seseorang yang ingin menyampaikan sesuatu kepadamu.'),
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }).then((unsub) => {
+      if (cancelled) {
+        unsub();
+      } else {
+        unsubFcm = unsub;
+      }
+    });
+
     return () => {
+      cancelled = true;
       unsubConvs();
       unsubNotifs();
+      unsubFcm();
     };
   }, [currentUser]);
 
@@ -152,6 +259,8 @@ export default function App() {
 
   const handleLogout = async () => {
     setNavDirection('backward');
+    // Disable push notifications ONLY for this device (leave user's other devices active)
+    await deactivateCurrentDeviceOnLogout(currentUser);
     await logoutFirebase();
   };
 
@@ -245,6 +354,7 @@ export default function App() {
           theme={theme}
           onToggleTheme={toggleTheme}
           onOpenSecurityModal={() => setIsFirebaseModalOpen(true)}
+          onOpenNotificationSettings={() => setIsNotifModalOpen(true)}
           onLogout={handleLogout}
           isSidebarCollapsed={isSidebarCollapsed}
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
@@ -379,6 +489,15 @@ export default function App() {
                   exit="exit"
                   className="w-full max-w-4xl mx-auto"
                 >
+                  {conversationsError && (
+                    <div
+                      role="alert"
+                      className="mb-4 p-4 rounded-2xl bg-[#FFF0B8]/90 dark:bg-amber-950/50 border border-[#E6D080] dark:border-amber-700/40 text-[#5C4D1D] dark:text-amber-200 text-xs leading-relaxed"
+                    >
+                      <p className="font-semibold">Gagal memuat kotak surat dari Firestore</p>
+                      <p className="mt-1">{conversationsError}</p>
+                    </div>
+                  )}
                   <RecipientMailbox
                     currentUser={currentUser}
                     conversations={conversations}
@@ -418,6 +537,13 @@ export default function App() {
         <FirebaseStatusModal
           isOpen={isFirebaseModalOpen}
           onClose={() => setIsFirebaseModalOpen(false)}
+        />
+
+        {/* Glassmorphic Push Notification & Multi-Device Settings Modal */}
+        <NotificationSettingsModal
+          isOpen={isNotifModalOpen}
+          onClose={() => setIsNotifModalOpen(false)}
+          currentUser={currentUser}
         />
       </div>
     </MotionConfig>

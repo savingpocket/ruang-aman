@@ -21,6 +21,7 @@ import {
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { db } from '../firebase.js';
+import { triggerServerPushNotification } from './pushNotifications.js';
 
 export type MessageStatus = 'SENT' | 'DELIVERED' | 'READ';
 
@@ -394,6 +395,13 @@ export async function createConversationWithMessage(params: {
 
   await batch.commit();
 
+  // Fire-and-forget verified server-side FCM push dispatch (never blocks message persistence)
+  triggerServerPushNotification({
+    conversationId,
+    messageId,
+    type: 'NEW_MESSAGE',
+  });
+
   return { conversationId, messageId };
 }
 
@@ -485,6 +493,13 @@ export async function replyToConversation(params: {
   });
 
   await batch.commit();
+
+  // Fire-and-forget verified server-side FCM push dispatch for reply
+  triggerServerPushNotification({
+    conversationId,
+    messageId,
+    type: 'NEW_REPLY',
+  });
 
   return { messageId };
 }

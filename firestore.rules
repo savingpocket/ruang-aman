@@ -15,6 +15,26 @@ rules_version = '2';
 //   - updated_at: timestamp (required)
 //   NOTE: Never stores `password` or privilege/role fields.
 //
+// Subcollection: /users/{userId}/devices/{deviceId}
+// Document ID: deviceId
+// Fields:
+//   - device_id: string (required, immutable, == deviceId, 1..128 chars)
+//   - fcm_token: string (required, 11..4096 chars)
+//   - platform: string (required, 1..64 chars)
+//   - browser: string (required, 1..64 chars)
+//   - created_at: timestamp (required, immutable)
+//   - last_active_at: timestamp (required)
+//   - notification_enabled: bool (required)
+//
+// Subcollection: /users/{userId}/settings/{settingId}
+// Document ID: 'notifications' (only allowed settingId for client writes)
+// Fields:
+//   - push_enabled: bool (required)
+//   - notify_new_message: bool (required)
+//   - notify_new_reply: bool (required)
+//   - notify_unread_reminder: bool (required)
+//   - updated_at: timestamp (required)
+//
 // Collection: /conversations/{conversationId}
 // Document ID: conversationId
 // Fields:
@@ -89,6 +109,11 @@ rules_version = '2';
 //   - keys: map (optional, max 4 entries)
 //   - createdAt: string | timestamp (optional)
 //   - updatedAt: string | timestamp (optional)
+//
+// Collection: /pushDeliveries/{deliveryId}
+// Document ID: deliveryId
+// Access: Server-only (Admin SDK) idempotency log for push notification delivery.
+//   All client reads and writes are denied.
 //
 // Legacy Collections (Non-Destructive Migration):
 //   - /messages/{messageId}: read-only for senderId or recipientId; writes denied
@@ -445,6 +470,65 @@ service cloud.firestore {
               (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
+    function isValidUserDevice(data, deviceId) {
+      return hasOnlyAllowedFields([
+               'device_id',
+               'fcm_token',
+               'platform',
+               'browser',
+               'created_at',
+               'last_active_at',
+               'notification_enabled'
+             ]) &&
+             hasRequiredFields([
+               'device_id',
+               'fcm_token',
+               'platform',
+               'browser',
+               'created_at',
+               'last_active_at',
+               'notification_enabled'
+             ]) &&
+             data.device_id is string &&
+             data.device_id == deviceId &&
+             data.device_id.size() > 0 &&
+             data.device_id.size() <= 128 &&
+             data.fcm_token is string &&
+             data.fcm_token.size() > 10 &&
+             data.fcm_token.size() <= 4096 &&
+             data.platform is string &&
+             data.platform.size() > 0 &&
+             data.platform.size() <= 64 &&
+             data.browser is string &&
+             data.browser.size() > 0 &&
+             data.browser.size() <= 64 &&
+             data.created_at is timestamp &&
+             data.last_active_at is timestamp &&
+             data.notification_enabled is bool;
+    }
+
+    function isValidNotificationSettings(data) {
+      return hasOnlyAllowedFields([
+               'push_enabled',
+               'notify_new_message',
+               'notify_new_reply',
+               'notify_unread_reminder',
+               'updated_at'
+             ]) &&
+             hasRequiredFields([
+               'push_enabled',
+               'notify_new_message',
+               'notify_new_reply',
+               'notify_unread_reminder',
+               'updated_at'
+             ]) &&
+             data.push_enabled is bool &&
+             data.notify_new_message is bool &&
+             data.notify_new_reply is bool &&
+             data.notify_unread_reminder is bool &&
+             data.updated_at is timestamp;
+    }
+
     // ===============================================================
     // 1. Users Collection
     // ===============================================================
@@ -464,6 +548,39 @@ service cloud.firestore {
                        areImmutableFieldsUnchanged(['user_id', 'email', 'created_at']);
 
       allow delete: if false;
+
+      // =============================================================
+      // 1a. User Devices Subcollection (Multi-Device FCM Tokens)
+      // =============================================================
+      match /devices/{deviceId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidUserDevice(request.resource.data, deviceId);
+
+        allow update: if isOwner(userId) &&
+                         isValidUserDevice(request.resource.data, deviceId) &&
+                         areImmutableFieldsUnchanged(['device_id', 'created_at']);
+
+        allow delete: if isOwner(userId);
+      }
+
+      // =============================================================
+      // 1b. User Settings Subcollection (Notification Preferences)
+      // =============================================================
+      match /settings/{settingId} {
+        allow read: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         settingId == 'notifications' &&
+                         isValidNotificationSettings(request.resource.data);
+
+        allow update: if isOwner(userId) &&
+                         settingId == 'notifications' &&
+                         isValidNotificationSettings(request.resource.data);
+
+        allow delete: if false;
+      }
     }
 
     // ===============================================================
@@ -589,6 +706,13 @@ service cloud.firestore {
 
       allow delete: if isAuthenticated() &&
                        resource.data.userId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 4a. Push Deliveries Collection (Server-Only Idempotency Log)
+    // ===============================================================
+    match /pushDeliveries/{deliveryId} {
+      allow read, write: if false;
     }
 
     // ===============================================================

@@ -1,5 +1,10 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { secureStore, INITIAL_USERS, type UserProfile } from './storage.ts';
+import {
+  dispatchVerifiedFcmPush,
+  isFirebaseAdminConfigured,
+  type PushNotificationType,
+} from './fcm.ts';
 
 export const apiRouter = Router();
 
@@ -260,4 +265,45 @@ apiRouter.get('/push/notifications', authMiddleware, (req: AuthenticatedRequest,
   const user = req.user!;
   const notifications = secureStore.getNotificationsForUser(user.uid);
   res.json({ notifications });
+});
+
+// 9. Server-side FCM Push Configuration Status (safe metadata only, never exposes secrets)
+apiRouter.get('/push/status', (_req: Request, res: Response) => {
+  res.json({
+    fcmAdminConfigured: isFirebaseAdminConfigured(),
+    vapidConfigured: Boolean(process.env.VITE_FIREBASE_VAPID_KEY),
+  });
+});
+
+// 10. Verified Server-side FCM Push Dispatch (verifies Firebase ID token, Firestore membership, idempotency)
+apiRouter.post('/push/notify', async (req: Request, res: Response) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !/^Bearer\s+/i.test(authHeader)) {
+    return res.status(401).json({ error: 'Firebase ID token diperlukan untuk mengirim push notification.' });
+  }
+
+  const idToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const { conversationId, messageId, type, senderDeviceId } = req.body || {};
+
+  if (!conversationId || typeof conversationId !== 'string' || !messageId || typeof messageId !== 'string') {
+    return res.status(400).json({ error: 'conversationId dan messageId wajib diisi.' });
+  }
+
+  const allowedTypes: PushNotificationType[] = ['NEW_MESSAGE', 'NEW_REPLY', 'UNREAD_REMINDER'];
+  const resolvedType: PushNotificationType = allowedTypes.includes(type) ? type : 'NEW_MESSAGE';
+
+  try {
+    const result = await dispatchVerifiedFcmPush({
+      idToken,
+      conversationId,
+      messageId,
+      type: resolvedType,
+      senderDeviceId: typeof senderDeviceId === 'string' ? senderDeviceId : undefined,
+    });
+    return res.json(result);
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal memproses push notification.';
+    const status = msg.includes('Akses ditolak') ? 403 : 400;
+    return res.status(status).json({ error: msg });
+  }
 });

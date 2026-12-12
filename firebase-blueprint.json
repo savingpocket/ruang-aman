@@ -116,6 +116,18 @@
     "/pushSubscriptions/{subscriptionId}": {
       "schema": "PushSubscription",
       "description": "Device push notification tokens"
+    },
+    "/users/{userId}/devices/{deviceId}": {
+      "schema": "UserDevice",
+      "description": "Multi-device FCM registration tokens and per-device notification state"
+    },
+    "/users/{userId}/settings/notifications": {
+      "schema": "NotificationSettings",
+      "description": "Per-account push notification preferences"
+    },
+    "/pushDeliveries/{deliveryId}": {
+      "schema": "PushDeliveryLog",
+      "description": "Server-only idempotency log preventing duplicate FCM notifications"
     }
   }
 }

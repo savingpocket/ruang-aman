@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Heart,
+  Bell,
 } from 'lucide-react';
 import type { AppUser } from '../lib/conversationService.js';
 import type { ThemeMode } from '../hooks/useTheme.js';
@@ -27,6 +28,7 @@ interface AdaptiveNavProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenSecurityModal: () => void;
+  onOpenNotificationSettings: () => void;
   onLogout: () => void;
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
@@ -50,6 +52,7 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
   theme,
   onToggleTheme,
   onOpenSecurityModal,
+  onOpenNotificationSettings,
   onLogout,
   isSidebarCollapsed,
   onToggleSidebar,
@@ -115,6 +118,20 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
           {/* Right Utility Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
             <PWAInstallButton />
+
+            {currentUser && (
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.93 }}
+                transition={SPRING_TACTILE}
+                onClick={onOpenNotificationSettings}
+                aria-label="Pengaturan Notifikasi"
+                title="Pengaturan Notifikasi"
+                className="min-w-[40px] min-h-[40px] rounded-full flex items-center justify-center text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] hover:bg-[#F8DDE5]/50 dark:hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <Bell className="w-[18px] h-[18px]" />
+              </motion.button>
+            )}
 
             <motion.button
               type="button"
@@ -390,6 +407,27 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
                   <PWAInstallButton fullWidth />
                 </div>
               )}
+
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={onOpenNotificationSettings}
+                aria-label="Notifikasi"
+                title={isSidebarCollapsed ? 'Notifikasi' : undefined}
+                className={`group relative h-10 rounded-2xl flex items-center ${
+                  isSidebarCollapsed ? 'justify-center' : 'px-3.5 gap-3'
+                } text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] hover:bg-[#F8DDE5]/35 dark:hover:bg-white/8 transition-colors cursor-pointer`}
+              >
+                <Bell className="w-[18px] h-[18px] shrink-0" />
+                {!isSidebarCollapsed && (
+                  <span className="text-xs font-medium whitespace-nowrap">Notifikasi</span>
+                )}
+                {isSidebarCollapsed && (
+                  <span className="pointer-events-none opacity-0 group-hover:opacity-100 translate-x-1 group-hover:translate-x-2 transition-all duration-150 absolute left-full ml-2 px-3 py-1.5 rounded-xl glass-surface text-xs font-medium text-[#493D45] dark:text-[#FAF0EC] whitespace-nowrap z-40">
+                    Notifikasi
+                  </span>
+                )}
+              </motion.button>
 
               <motion.button
                 type="button"
