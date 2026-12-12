@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import * as webPush from 'web-push';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { getFirebaseAdminApp } from './fcm.js';
+import { getFirebaseAdminApp, verifyFirebaseIdToken } from './fcm.js';
 
 export interface StoredWebPushSubscription {
   endpoint: string;
@@ -133,7 +132,7 @@ export async function saveVerifiedWebPushSubscription(params: {
     throw new Error('Firebase Admin SDK belum dikonfigurasi di server.');
   }
 
-  const decoded = await getAuth(adminApp).verifyIdToken(params.idToken);
+  const decoded = await verifyFirebaseIdToken(params.idToken);
   const uid = decoded.uid;
 
   const cleanDeviceId = params.deviceId.trim().slice(0, 128);
@@ -207,7 +206,7 @@ export async function deactivateVerifiedWebPushSubscription(params: {
   const adminApp = getFirebaseAdminApp();
   if (!adminApp) return { deactivated: false };
 
-  const decoded = await getAuth(adminApp).verifyIdToken(params.idToken);
+  const decoded = await verifyFirebaseIdToken(params.idToken);
   const dbAdmin = getFirestore(adminApp);
   const subRef = dbAdmin
     .collection('users')
@@ -239,7 +238,7 @@ export async function sendVerifiedTestWebPush(params: {
     throw new Error('Firebase Admin SDK belum dikonfigurasi di server.');
   }
 
-  const decoded = await getAuth(adminApp).verifyIdToken(params.idToken);
+  const decoded = await verifyFirebaseIdToken(params.idToken);
   const dbAdmin = getFirestore(adminApp);
   const subRef = dbAdmin
     .collection('users')

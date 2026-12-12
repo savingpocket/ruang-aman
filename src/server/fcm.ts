@@ -1,5 +1,5 @@
+import fs from 'node:fs';
 import { initializeApp, getApps, cert, applicationDefault, type App } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 import { sendStandardWebPush } from './webPush.js';
@@ -134,6 +134,55 @@ export function isInvalidFcmTokenError(code?: string): boolean {
 }
 
 /**
+ * Verifies a Firebase Auth ID token via Google's official Identity Toolkit REST API,
+ * avoiding `firebase-admin/auth` -> `jwks-rsa` -> `jose` ERR_REQUIRE_ESM on Vercel.
+ */
+export async function verifyFirebaseIdToken(
+  idToken: string
+): Promise<{ uid: string; email: string }> {
+  let apiKey = process.env.VITE_FIREBASE_API_KEY || '';
+  if (!apiKey) {
+    try {
+      if (fs.existsSync('./firebase-applet-config.json')) {
+        const cfg = JSON.parse(fs.readFileSync('./firebase-applet-config.json', 'utf8'));
+        apiKey = cfg.apiKey || '';
+      }
+    } catch {
+      // ignore
+    }
+  }
+  if (!apiKey) {
+    throw new Error('Firebase API key tidak ditemukan di server.');
+  }
+
+  const res = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error('Token autentikasi Firebase tidak valid atau sudah kedaluwarsa.');
+  }
+
+  const data = (await res.json()) as {
+    users?: Array<{ localId?: string; email?: string }>;
+  };
+  const user = data.users?.[0];
+  if (!user?.localId) {
+    throw new Error('Identitas pengguna Firebase tidak ditemukan.');
+  }
+
+  return {
+    uid: user.localId,
+    email: (user.email || '').trim().toLowerCase(),
+  };
+}
+
+/**
  * Verifies the caller's Firebase ID Token, validates conversation & message ownership in Firestore,
  * enforces idempotency per message_id, checks recipient notification preferences,
  * sends real FCM push notifications to all active recipient devices, and cleans invalid tokens.
@@ -155,14 +204,13 @@ export async function dispatchVerifiedFcmPush(params: {
     };
   }
 
-  const authAdmin = getAuth(adminApp);
   const dbAdmin = getFirestore(adminApp);
   const messagingAdmin = getMessaging(adminApp);
 
   // 1. Verify Firebase Auth ID token
-  const decoded = await authAdmin.verifyIdToken(params.idToken);
+  const decoded = await verifyFirebaseIdToken(params.idToken);
   const callerUid = decoded.uid;
-  const callerEmail = (decoded.email || '').trim().toLowerCase();
+  const callerEmail = decoded.email;
 
   // 2. Validate conversation membership
   const convRef = dbAdmin.collection('conversations').doc(params.conversationId);
