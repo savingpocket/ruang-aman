@@ -4,7 +4,6 @@ import {
   PenLine,
   CheckCheck,
   Mail,
-  MailOpen,
   ShieldCheck,
   Sun,
   Moon,
@@ -13,15 +12,15 @@ import {
   PanelLeftOpen,
   Heart,
 } from 'lucide-react';
-import type { UserProfile } from '../server/storage.js';
+import type { AppUser } from '../lib/conversationService.js';
 import type { ThemeMode } from '../hooks/useTheme.js';
 import { PWAInstallButton } from './PWAInstallButton.js';
 import { SPRING_BOUNCE, SPRING_GENTLE, SPRING_TACTILE } from '../lib/motion.js';
 
-export type ActiveTab = 'compose' | 'status' | 'inbox' | 'unread';
+export type ActiveTab = 'inbox' | 'compose' | 'status';
 
 interface AdaptiveNavProps {
-  currentUser: UserProfile | null;
+  currentUser: AppUser | null;
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
   unreadCount: number;
@@ -55,58 +54,40 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
   isSidebarCollapsed,
   onToggleSidebar,
 }) => {
-  // Build functional destinations for the authenticated user
+  // Equal destinations for BOTH authenticated users — zero role-based restrictions
   const destinations: NavDestination[] = currentUser
-    ? currentUser.role === 'sender'
-      ? [
-          {
-            id: 'compose',
-            label: 'Tulis Surat',
-            icon: <PenLine className="w-[19px] h-[19px]" />,
-            active: activeTab === 'compose',
-            onClick: () => onSelectTab('compose'),
-          },
-          {
-            id: 'status',
-            label: 'Tanda Terima',
-            icon: <CheckCheck className="w-[19px] h-[19px]" />,
-            active: activeTab === 'status',
-            onClick: () => onSelectTab('status'),
-          },
-          {
-            id: 'logout',
-            label: 'Keluar',
-            icon: <LogOut className="w-[19px] h-[19px]" />,
-            active: false,
-            onClick: onLogout,
-            danger: true,
-          },
-        ]
-      : [
-          {
-            id: 'inbox',
-            label: 'Kotak Surat',
-            icon: <Mail className="w-[19px] h-[19px]" />,
-            active: activeTab === 'inbox',
-            onClick: () => onSelectTab('inbox'),
-          },
-          {
-            id: 'unread',
-            label: 'Belum Dibaca',
-            icon: <MailOpen className="w-[19px] h-[19px]" />,
-            active: activeTab === 'unread',
-            badgeCount: unreadCount,
-            onClick: () => onSelectTab('unread'),
-          },
-          {
-            id: 'logout',
-            label: 'Keluar',
-            icon: <LogOut className="w-[19px] h-[19px]" />,
-            active: false,
-            onClick: onLogout,
-            danger: true,
-          },
-        ]
+    ? [
+        {
+          id: 'inbox',
+          label: 'Kotak Surat',
+          icon: <Mail className="w-[19px] h-[19px]" />,
+          active: activeTab === 'inbox',
+          badgeCount: unreadCount,
+          onClick: () => onSelectTab('inbox'),
+        },
+        {
+          id: 'compose',
+          label: 'Tulis Surat',
+          icon: <PenLine className="w-[19px] h-[19px]" />,
+          active: activeTab === 'compose',
+          onClick: () => onSelectTab('compose'),
+        },
+        {
+          id: 'status',
+          label: 'Riwayat',
+          icon: <CheckCheck className="w-[19px] h-[19px]" />,
+          active: activeTab === 'status',
+          onClick: () => onSelectTab('status'),
+        },
+        {
+          id: 'logout',
+          label: 'Keluar',
+          icon: <LogOut className="w-[19px] h-[19px]" />,
+          active: false,
+          onClick: onLogout,
+          danger: true,
+        },
+      ]
     : [];
 
   return (
@@ -127,7 +108,7 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
               <Heart className="w-4 h-4 fill-current" />
             </span>
             <span className="font-handwriting text-2xl sm:text-[26px] font-bold text-[#493D45] dark:text-[#FAF0EC] leading-none whitespace-nowrap">
-              ruang alika ♡
+              ruang aman ♡
             </span>
           </div>
 
@@ -294,7 +275,7 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
                         transition={{ duration: 0.2 }}
                         className="font-handwriting text-[25px] font-bold text-[#493D45] dark:text-[#FAF0EC] leading-none whitespace-nowrap"
                       >
-                        ruang alika ♡
+                        ruang aman ♡
                       </motion.span>
                     </AnimatePresence>
                   </div>
@@ -436,7 +417,9 @@ export const AdaptiveNav: React.FC<AdaptiveNavProps> = ({
                 whileTap={{ scale: 0.96 }}
                 onClick={onToggleTheme}
                 aria-label={theme === 'dark' ? 'Mode Terang' : 'Mode Malam'}
-                title={isSidebarCollapsed ? (theme === 'dark' ? 'Mode Terang' : 'Mode Malam') : undefined}
+                title={
+                  isSidebarCollapsed ? (theme === 'dark' ? 'Mode Terang' : 'Mode Malam') : undefined
+                }
                 className={`group relative h-10 rounded-2xl flex items-center ${
                   isSidebarCollapsed ? 'justify-center' : 'px-3.5 gap-3'
                 } text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#493D45] dark:hover:text-[#FAF0EC] hover:bg-[#F8DDE5]/35 dark:hover:bg-white/8 transition-colors cursor-pointer`}

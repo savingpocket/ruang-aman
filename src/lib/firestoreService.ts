@@ -16,12 +16,12 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase.js';
 
 export interface FirestoreUserProfile {
-  uid: string;
+  user_id: string;
   email: string;
-  displayName: string;
-  role: 'sender' | 'recipient';
-  createdAt?: unknown;
-  updatedAt?: unknown;
+  display_name: string;
+  created_at?: unknown;
+  last_login?: unknown;
+  updated_at?: unknown;
 }
 
 /**
@@ -148,8 +148,9 @@ export async function getUserProfile(uid: string): Promise<(FirestoreUserProfile
 }
 
 export async function upsertUserProfile(profile: FirestoreUserProfile): Promise<void> {
-  await upsertDocument('users', profile.uid, {
+  await upsertDocument('users', profile.user_id, {
     ...profile,
-    createdAt: profile.createdAt ?? serverTimestamp(),
+    created_at: profile.created_at ?? serverTimestamp(),
+    last_login: serverTimestamp(),
   });
 }

@@ -4,6 +4,9 @@ import {
   signOut,
   onAuthStateChanged,
   updateProfile,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
   type User,
   type UserCredential,
   type Unsubscribe,
@@ -15,15 +18,49 @@ export interface AuthResult {
   credential: UserCredential;
 }
 
+const REMEMBER_ME_PREF_KEY = 'ruang_aman_remember_me';
+
+/**
+ * Membaca preferensi Remember Me (hanya flag boolean UI, tidak pernah menyimpan password/token).
+ */
+export function getRememberMePreference(): boolean {
+  try {
+    const saved = localStorage.getItem(REMEMBER_ME_PREF_KEY);
+    return saved === null ? true : saved === 'true';
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Mengatur Firebase Auth persistence secara nyata:
+ * - rememberMe = true  -> browserLocalPersistence (tetap masuk meski browser ditutup, desktop & mobile)
+ * - rememberMe = false -> browserSessionPersistence (sesi berakhir saat browser/tab ditutup)
+ */
+export async function applyAuthPersistence(rememberMe: boolean): Promise<void> {
+  try {
+    localStorage.setItem(REMEMBER_ME_PREF_KEY, String(rememberMe));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  await setPersistence(
+    auth,
+    rememberMe ? browserLocalPersistence : browserSessionPersistence
+  );
+}
+
 /**
  * Registrasi pengguna baru menggunakan Email & Password di Firebase Auth.
  */
 export async function registerWithEmail(
   email: string,
   password: string,
-  displayName?: string
+  displayName?: string,
+  rememberMe = true
 ): Promise<AuthResult> {
   const cleanEmail = email.trim().toLowerCase();
+  await applyAuthPersistence(rememberMe);
   const credential = await createUserWithEmailAndPassword(auth, cleanEmail, password);
 
   if (displayName && displayName.trim().length > 0) {
@@ -39,13 +76,15 @@ export async function registerWithEmail(
 }
 
 /**
- * Login pengguna menggunakan Email & Password di Firebase Auth.
+ * Login pengguna menggunakan Email & Password di Firebase Auth dengan Remember Me persistence.
  */
 export async function loginWithEmail(
   email: string,
-  password: string
+  password: string,
+  rememberMe = true
 ): Promise<AuthResult> {
   const cleanEmail = email.trim().toLowerCase();
+  await applyAuthPersistence(rememberMe);
   const credential = await signInWithEmailAndPassword(auth, cleanEmail, password);
 
   return {
@@ -55,7 +94,7 @@ export async function loginWithEmail(
 }
 
 /**
- * Logout sesi pengguna aktif dari Firebase Auth.
+ * Logout sesi pengguna aktif dari Firebase Auth dan membersihkan token sesi.
  */
 export async function logoutFirebase(): Promise<void> {
   await signOut(auth);
@@ -94,6 +133,8 @@ export function getFirebaseAuthErrorMessage(error: unknown): string {
       return 'Terlalu banyak percobaan gagal. Silakan coba lagi beberapa saat lagi.';
     case 'auth/network-request-failed':
       return 'Koneksi internet bermasalah. Periksa jaringanmu dan coba lagi.';
+    case 'auth/operation-not-allowed':
+      return 'Metode login Email/Password belum diaktifkan di Firebase Console.';
     default:
       return error instanceof Error
         ? error.message

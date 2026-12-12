@@ -3,7 +3,6 @@ import { secureStore, INITIAL_USERS, type UserProfile } from './storage.ts';
 
 export const apiRouter = Router();
 
-// Middleware: Extract user identity from Authorization header or session cookie
 export interface AuthenticatedRequest extends Request {
   user?: UserProfile;
 }
@@ -14,21 +13,29 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
     return res.status(401).json({ error: 'Sesi tidak ditemukan. Silakan masuk terlebih dahulu.' });
   }
 
-  // Format: "Bearer <token_or_uid>"
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
 
-  // Find user by UID, email, or token alias
   let user: UserProfile | undefined;
-  if (token === 'sender-token' || token === 'sender-user-id' || token === 'lulugeminks@gmail.com' || token === 'kamu@ruangalika.love') {
+  if (
+    token === 'sender-token' ||
+    token === 'sender-user-id' ||
+    token === 'lulugeminks@gmail.com'
+  ) {
     user = INITIAL_USERS['sender-user-id'];
-  } else if (token === 'alika-token' || token === 'alika-user-id' || token === 'alikahumairah04@gmail.com' || token === 'alika@ruangalika.love') {
+  } else if (
+    token === 'alika-token' ||
+    token === 'alika-user-id' ||
+    token === 'alikahumairah04@gmail.com'
+  ) {
     user = INITIAL_USERS['alika-user-id'];
   } else {
     user = secureStore.getUser(token);
   }
 
   if (!user) {
-    return res.status(401).json({ error: 'Identitas pengguna tidak valid atau tidak diizinkan di Ruang Alika.' });
+    return res
+      .status(401)
+      .json({ error: 'Identitas pengguna tidak valid atau tidak diizinkan di Ruang Aman.' });
   }
 
   req.user = user;
@@ -39,18 +46,17 @@ export function authMiddleware(req: AuthenticatedRequest, res: Response, next: N
 apiRouter.get('/health', (_req: Request, res: Response) => {
   res.json({
     status: 'healthy',
-    app: 'Ruang Alika 💌',
+    app: 'Ruang Aman 💌',
+    mode: 'two-way-async-messaging',
     encryption: 'AES-256-GCM',
-    keyManagement: 'Server-side separated key with unique 96-bit nonces',
-    e2eeStatus: 'Server-side authenticated encryption (not client-side E2EE)',
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   });
 });
 
-// 2. Firebase Connection Status (honest report per requirement)
+// 2. Firebase Connection Status
 apiRouter.get('/firebase/config', async (_req: Request, res: Response) => {
   let isConfigured = false;
-  let projectId = process.env.VITE_FIREBASE_PROJECT_ID || 'ruang-alika-local';
+  let projectId = process.env.VITE_FIREBASE_PROJECT_ID || 'ruang-aman-local';
   let databaseId = '(default)';
 
   if (process.env.VITE_FIREBASE_PROJECT_ID && process.env.VITE_FIREBASE_API_KEY) {
@@ -77,135 +83,157 @@ apiRouter.get('/firebase/config', async (_req: Request, res: Response) => {
     projectId,
     databaseId,
     notice: isConfigured
-      ? `Terhubung dengan Firebase Cloud Firestore (${projectId} • ${databaseId}) & Firebase Auth (Email/Password).`
-      : 'Berjalan dengan Engine Brankas Terenkripsi AES-256-GCM lokal.'
+      ? `Terhubung dengan Firebase Cloud Firestore (${projectId} • ${databaseId}) & Firebase Auth (Remember Me aktif).`
+      : 'Berjalan dengan penyimpanan lokal.',
   });
-});
-
-// 3. Authentication for the designated couple
-apiRouter.post('/auth/session', (req: Request, res: Response) => {
-  const { role, email, password } = req.body;
-
-  // Support direct email/password login
-  if (email) {
-    const cleanEmail = String(email).trim().toLowerCase();
-    if (cleanEmail === 'lulugeminks@gmail.com' && password === 'ninjasaga1990') {
-      return res.json({
-        token: 'sender-token',
-        user: INITIAL_USERS['sender-user-id']
-      });
-    } else if (cleanEmail === 'alikahumairah04@gmail.com' && password === '270408aLi') {
-      return res.json({
-        token: 'alika-token',
-        user: INITIAL_USERS['alika-user-id']
-      });
-    } else {
-      return res.status(401).json({ error: 'Email atau kata sandi tidak cocok untuk akun Ruang Alika.' });
-    }
-  }
-
-  // Ruang Alika has only two authorized roles
-  if (role === 'sender') {
-    const user = INITIAL_USERS['sender-user-id'];
-    return res.json({
-      token: 'sender-token',
-      user
-    });
-  } else if (role === 'recipient') {
-    const user = INITIAL_USERS['alika-user-id'];
-    return res.json({
-      token: 'alika-token',
-      user
-    });
-  }
-
-  return res.status(400).json({ error: 'Pilihan peran tidak valid. Hanya Pengirim dan Alika yang diizinkan.' });
 });
 
 apiRouter.get('/auth/me', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
   res.json({ user: req.user });
 });
 
-// 4. Send Message (Sender only)
-apiRouter.post('/messages/send', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+// 3. Create new conversation or send message (BOTH participants allowed equally)
+apiRouter.post('/conversations', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
-    if (user.role !== 'sender') {
-      return res.status(403).json({ error: 'Akses ditolak: Hanya pengirim yang diizinkan menulis surat.' });
-    }
-
-    const { content, emotionTags, clientRequestId } = req.body;
+    const { content, emotionTags, subject, clientRequestId } = req.body;
 
     if (!clientRequestId || typeof clientRequestId !== 'string') {
       return res.status(400).json({ error: 'Idempotency key (clientRequestId) diperlukan.' });
     }
 
-    const recipientId = secureStore.getAuthorizedRecipientId();
+    const result = await secureStore.sendMessage({
+      senderId: user.uid,
+      content,
+      emotionTags,
+      subject,
+      clientRequestId,
+    });
+
+    return res.status(201).json({
+      success: true,
+      conversationId: result.conversationId,
+      message: result,
+    });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal mengirim pesan.';
+    return res.status(400).json({ error: msg });
+  }
+});
+
+// Legacy alias preserved for backward compatibility
+apiRouter.post('/messages/send', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = req.user!;
+    const { content, emotionTags, subject, threadId, replyToMessageId, clientRequestId } = req.body;
+
+    if (!clientRequestId || typeof clientRequestId !== 'string') {
+      return res.status(400).json({ error: 'Idempotency key (clientRequestId) diperlukan.' });
+    }
 
     const result = await secureStore.sendMessage({
       senderId: user.uid,
-      recipientId,
       content,
       emotionTags,
-      clientRequestId
+      subject,
+      threadId,
+      replyToMessageId,
+      clientRequestId,
     });
 
-    // CRITICAL REQUIREMENT: Never return message plaintext to sender!
     return res.status(201).json({
       success: true,
-      message: {
-        messageId: result.messageId,
-        status: result.status,
-        createdAt: result.createdAt,
-        emotionTags: result.emotionTags,
-        readAt: result.readAt,
-        isDuplicate: result.isDuplicate
-      }
+      message: result,
     });
-  } catch (error: any) {
-    // Avoid logging or echoing message bodies
-    return res.status(400).json({ error: error.message || 'Gagal mengirim pesan.' });
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : 'Gagal mengirim pesan.';
+    return res.status(400).json({ error: msg });
   }
 });
 
-// 5. Sender Message Delivery & Read Status (Metadata only)
-apiRouter.get('/messages/status', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'sender') {
-    return res.status(403).json({ error: 'Akses ditolak.' });
-  }
+// 4. Reply to an existing conversation thread (BOTH participants allowed equally)
+apiRouter.post(
+  '/conversations/:id/reply',
+  authMiddleware,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      const { content, replyToMessageId, emotionTags, clientRequestId } = req.body;
 
-  const statuses = secureStore.getSenderMessageStatus(user.uid);
-  res.json({ statuses });
-});
+      if (!clientRequestId || typeof clientRequestId !== 'string') {
+        return res.status(400).json({ error: 'Idempotency key (clientRequestId) diperlukan.' });
+      }
 
-// 6. Recipient Inbox (Alika only, headers only)
-apiRouter.get('/messages/inbox', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
-  const user = req.user!;
-  if (user.role !== 'recipient') {
-    return res.status(403).json({ error: 'Akses ditolak: Hanya Alika yang memiliki kotak surat penerima.' });
-  }
-
-  const inbox = secureStore.getRecipientInbox(user.uid);
-  res.json({ letters: inbox });
-});
-
-// 7. Read Message Content (Alika only)
-apiRouter.get('/messages/:id/read', authMiddleware, async (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const user = req.user!;
-    if (user.role !== 'recipient') {
-      return res.status(403).json({
-        error: 'Akses ditolak: Pengirim tidak diizinkan membuka atau membaca kembali isi surat setelah terkirim.'
+      const result = await secureStore.sendMessage({
+        senderId: user.uid,
+        content,
+        emotionTags: emotionTags || [],
+        threadId: req.params.id,
+        replyToMessageId: replyToMessageId || null,
+        clientRequestId,
       });
-    }
 
-    const letter = await secureStore.readMessageAsRecipient(req.params.id, user.uid);
-    res.json({ letter });
-  } catch (error: any) {
-    res.status(404).json({ error: error.message || 'Surat tidak ditemukan.' });
+      return res.status(201).json({
+        success: true,
+        message: result,
+      });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal mengirim balasan.';
+      return res.status(400).json({ error: msg });
+    }
   }
+);
+
+// 5. List conversations for authenticated user (supports archived & search)
+apiRouter.get('/conversations', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
+  const user = req.user!;
+  const onlyArchived = req.query.archived === 'true';
+  const includeArchived = req.query.includeArchived === 'true';
+  const search = typeof req.query.q === 'string' ? req.query.q : '';
+
+  const conversations = secureStore.getConversationsForUser(user.uid, {
+    onlyArchived,
+    includeArchived,
+    search,
+  });
+
+  res.json({ conversations });
 });
+
+// 6. Open conversation thread & mark incoming messages READ
+apiRouter.get(
+  '/conversations/:id',
+  authMiddleware,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      const thread = await secureStore.openConversationThread(req.params.id, user.uid);
+      res.json(thread);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Percakapan tidak ditemukan.';
+      const status = msg.includes('Akses ditolak') ? 403 : 404;
+      res.status(status).json({ error: msg });
+    }
+  }
+);
+
+// 7. Archive / Unarchive conversation (hides from main view, NEVER deletes)
+apiRouter.patch(
+  '/conversations/:id/archive',
+  authMiddleware,
+  (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const user = req.user!;
+      const archive = Boolean(req.body.archive);
+      const conversation = secureStore.setArchiveState(req.params.id, user.uid, archive);
+      res.json({ success: true, conversation });
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal mengubah status arsip.';
+      const status = msg.includes('Akses ditolak') ? 403 : 404;
+      res.status(status).json({ error: msg });
+    }
+  }
+);
 
 // 8. Push notification registration & notifications query
 apiRouter.post('/push/subscribe', authMiddleware, (req: AuthenticatedRequest, res: Response) => {
@@ -222,7 +250,7 @@ apiRouter.post('/push/subscribe', authMiddleware, (req: AuthenticatedRequest, re
     endpoint,
     publicKey,
     authSecret,
-    createdAt: new Date().toISOString()
+    createdAt: new Date().toISOString(),
   });
 
   res.json({ success: true, message: 'Langganan notifikasi berhasil didaftarkan.' });

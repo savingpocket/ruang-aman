@@ -2,45 +2,85 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "User profile representing sender or recipient",
+      "description": "Authenticated user account in Ruang Aman (equal two-way communication rights)",
       "type": "object",
       "properties": {
-        "uid": { "type": "string" },
-        "displayName": { "type": "string" },
-        "role": { "type": "string", "enum": ["sender", "recipient"] },
+        "user_id": { "type": "string" },
+        "display_name": { "type": "string" },
         "email": { "type": "string", "format": "email" },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "created_at": { "type": "string", "format": "date-time" },
+        "last_login": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "displayName", "role", "email"]
+      "required": ["user_id", "display_name", "email"]
     },
-    "MessageMetadata": {
-      "title": "MessageMetadata",
-      "description": "Metadata for emotional letter sent to Alika (no message content)",
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Two-way asynchronous email-like conversation thread between two participants",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "senderId": { "type": "string" },
-        "recipientId": { "type": "string" },
-        "emotionTags": { "type": "array" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "readAt": { "type": "string", "format": "date-time" },
-        "clientRequestId": { "type": "string" },
-        "encryptionVersion": { "type": "string" }
+        "conversation_id": { "type": "string" },
+        "participant_ids": { "type": "array", "items": { "type": "string" } },
+        "participant_emails": { "type": "array", "items": { "type": "string" } },
+        "participant_names": { "type": "object" },
+        "subject": { "type": "string" },
+        "emotion_tags": { "type": "array", "items": { "type": "string" } },
+        "created_by": { "type": "string" },
+        "created_by_email": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "last_message_at": { "type": "string", "format": "date-time" },
+        "last_message_sender_id": { "type": "string" },
+        "last_message_sender_email": { "type": "string" },
+        "last_message_status": { "type": "string", "enum": ["SENT", "DELIVERED", "READ"] },
+        "message_count": { "type": "number" },
+        "archived_by": { "type": "array", "items": { "type": "string" } },
+        "unread_by": { "type": "array", "items": { "type": "string" } },
+        "unread_counts": { "type": "object" }
       },
-      "required": ["id", "senderId", "recipientId", "emotionTags", "createdAt", "clientRequestId", "encryptionVersion"]
+      "required": ["conversation_id", "participant_ids", "participant_emails", "created_by", "created_at", "updated_at", "last_message_at"]
     },
-    "MessageContent": {
-      "title": "MessageContent",
-      "description": "Encrypted AES-256-GCM message content stored in protected vault",
+    "Message": {
+      "title": "Message",
+      "description": "Permanent message or threaded reply inside a conversation",
       "type": "object",
       "properties": {
-        "messageId": { "type": "string" },
-        "ciphertext": { "type": "string" },
-        "nonce": { "type": "string" },
-        "authTag": { "type": "string" },
-        "encryptionVersion": { "type": "string" }
+        "message_id": { "type": "string" },
+        "thread_id": { "type": "string" },
+        "sender_id": { "type": "string" },
+        "sender_email": { "type": "string" },
+        "sender_name": { "type": "string" },
+        "recipient_id": { "type": "string" },
+        "recipient_email": { "type": "string" },
+        "content": { "type": "string" },
+        "emotion_tags": { "type": "array", "items": { "type": "string" } },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": { "type": "string", "format": "date-time" },
+        "read_at": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["SENT", "DELIVERED", "READ"] },
+        "reply_to_message_id": { "type": "string" },
+        "client_request_id": { "type": "string" }
       },
-      "required": ["messageId", "ciphertext", "nonce", "authTag", "encryptionVersion"]
+      "required": ["message_id", "thread_id", "sender_id", "content", "created_at", "status"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Privacy-safe notification record without private message content",
+      "type": "object",
+      "properties": {
+        "notification_id": { "type": "string" },
+        "recipient_id": { "type": "string" },
+        "recipient_email": { "type": "string" },
+        "sender_id": { "type": "string" },
+        "conversation_id": { "type": "string" },
+        "message_id": { "type": "string" },
+        "type": { "type": "string", "enum": ["NEW_MESSAGE", "NEW_REPLY"] },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "is_read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notification_id", "recipient_email", "sender_id", "conversation_id", "type", "title", "body", "is_read", "created_at"]
     },
     "PushSubscription": {
       "title": "PushSubscription",
@@ -59,15 +99,19 @@
   "firestore": {
     "/users/{userId}": {
       "schema": "UserProfile",
-      "description": "User accounts with role separation (sender vs recipient)"
+      "description": "Authenticated user profiles with equal communication rights"
     },
-    "/messages/{messageId}": {
-      "schema": "MessageMetadata",
-      "description": "Non-sensitive letter metadata, timestamps, and read receipts"
+    "/conversations/{conversationId}": {
+      "schema": "Conversation",
+      "description": "Permanent two-way conversation threads accessible only to participant_ids / participant_emails"
     },
-    "/messageContents/{messageId}": {
-      "schema": "MessageContent",
-      "description": "Protected AES-256-GCM encrypted message vault, locked against client read/write"
+    "/conversations/{conversationId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Permanent root messages and threaded replies with SENT/DELIVERED/READ status"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Privacy-safe generic notifications (never stores message body)"
     },
     "/pushSubscriptions/{subscriptionId}": {
       "schema": "PushSubscription",

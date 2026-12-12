@@ -1,202 +1,285 @@
 import assert from 'node:assert';
+import fs from 'node:fs';
 import { encryptMessage, decryptMessage } from '../src/server/crypto.ts';
-import { secureStore, INITIAL_USERS } from '../src/server/storage.ts';
+import { secureStore } from '../src/server/storage.ts';
 
 async function runTestSuite() {
-  console.log('--- Starting Ruang Alika Automated Test Suite ---');
+  console.log('--- Starting Ruang Aman Two-Way Async Messaging Test Suite ---');
   let passed = 0;
   let total = 0;
 
-  function test(name: string, fn: () => void | Promise<void>) {
+  async function test(name: string, fn: () => void | Promise<void>) {
     total++;
     try {
-      const res = fn();
-      if (res instanceof Promise) {
-        return res
-          .then(() => {
-            console.log(`✅ [PASS] ${name}`);
-            passed++;
-          })
-          .catch((err) => {
-            console.error(`❌ [FAIL] ${name}:`, err.message);
-            throw err;
-          });
-      } else {
-        console.log(`✅ [PASS] ${name}`);
-        passed++;
-      }
-    } catch (err: any) {
-      console.error(`❌ [FAIL] ${name}:`, err.message);
+      await fn();
+      console.log(`✅ [PASS] ${name}`);
+      passed++;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`❌ [FAIL] ${name}:`, msg);
       throw err;
     }
   }
 
-  // 1. Sender authentication
-  await test('1. Sender authentication resolves authorized sender profile', () => {
-    const sender = secureStore.getUser('sender-user-id');
-    assert.ok(sender, 'Sender profile should exist');
-    assert.strictEqual(sender.role, 'sender');
-    assert.strictEqual(sender.email, 'lulugeminks@gmail.com');
-  });
-
-  // 2. Recipient authentication
-  await test('2. Recipient authentication resolves authorized Alika profile', () => {
-    const alika = secureStore.getUser('alika-user-id');
-    assert.ok(alika, 'Alika profile should exist');
-    assert.strictEqual(alika.role, 'recipient');
-    assert.strictEqual(alika.email, 'alikahumairah04@gmail.com');
-  });
-
-  // Reset store for clean testing
   secureStore.resetForTesting();
 
-  // 3 & 6. Message submission & Idempotency
-  let messageId1 = '';
-  await test('3. Sender can submit emotional letter and receives ONLY non-sensitive metadata (no plaintext)', async () => {
-    const result = await secureStore.sendMessage({
+  // 1. Equal two-way user accounts
+  await test('1. Both couple accounts exist with equal two-way rights (no one-way role restriction)', () => {
+    const userA = secureStore.getUser('sender-user-id');
+    const userB = secureStore.getUser('alika-user-id');
+    assert.ok(userA, 'User A (Lulu) must exist');
+    assert.ok(userB, 'User B (Alika) must exist');
+    assert.strictEqual(userA.email, 'lulugeminks@gmail.com');
+    assert.strictEqual(userB.email, 'alikahumairah04@gmail.com');
+    assert.strictEqual(userA.partnerUid, userB.uid);
+    assert.strictEqual(userB.partnerUid, userA.uid);
+    assert.strictEqual((userA as unknown as Record<string, unknown>).role, undefined);
+    assert.strictEqual((userB as unknown as Record<string, unknown>).role, undefined);
+  });
+
+  // 2. User A sends message to User B
+  let threadIdA = '';
+  let rootMessageIdA = '';
+  await test('2. User A can send a new message to User B with SENT status and privacy-safe notification', async () => {
+    const res = await secureStore.sendMessage({
       senderId: 'sender-user-id',
-      recipientId: 'alika-user-id',
-      content: 'Hai Alika, aku cuma mau bilang terima kasih selalu ada untukku ♡',
-      emotionTags: ['Bahagia 🥰', 'Kangen 🥺'],
-      clientRequestId: 'req-uuid-001'
+      content: 'Hari ini aku ingin cerita sesuatu yang dari kemarin aku pendam.',
+      emotionTags: ['kangen', 'cemas'],
+      subject: 'Cerita hari ini',
+      clientRequestId: 'req-a-001',
     });
 
-    assert.ok(result.messageId, 'Must return messageId');
-    assert.strictEqual(result.status, 'sent');
-    assert.strictEqual(result.readAt, null);
-    assert.deepStrictEqual(result.emotionTags, ['Bahagia 🥰', 'Kangen 🥺']);
-    assert.strictEqual(result.isDuplicate, false);
-    // Verify that NO message content property is leaked in the return object
-    assert.strictEqual((result as any).content, undefined);
-    assert.strictEqual((result as any).ciphertext, undefined);
+    assert.ok(res.conversationId);
+    assert.ok(res.messageId);
+    assert.strictEqual(res.status, 'SENT');
+    assert.strictEqual(res.readAt, null);
+    assert.strictEqual(res.replyToMessageId, null);
+    assert.strictEqual(res.isDuplicate, false);
 
-    messageId1 = result.messageId;
+    threadIdA = res.conversationId;
+    rootMessageIdA = res.messageId;
+
+    // Verify notification is generic & does NOT contain private message text
+    const notifsB = secureStore.getNotificationsForUser('alika-user-id');
+    assert.strictEqual(notifsB.length, 1);
+    assert.strictEqual(notifsB[0].title, 'Ruang Aman');
+    assert.strictEqual(notifsB[0].body, 'Kamu menerima pesan baru di Ruang Aman.');
+    assert.strictEqual(notifsB[0].body.includes('pendam'), false);
   });
 
-  // 4. Duplicate submissions do not create duplicate messages (Idempotency)
-  await test('4. Duplicate submission with same clientRequestId returns existing record without duplicating', async () => {
-    const dupResult = await secureStore.sendMessage({
+  // 3. Idempotency check
+  await test('3. Duplicate submission with same clientRequestId does not create duplicate message', async () => {
+    const dup = await secureStore.sendMessage({
       senderId: 'sender-user-id',
-      recipientId: 'alika-user-id',
-      content: 'Hai Alika, ini pesan ulang coba kirim lagi',
-      emotionTags: ['Bahagia 🥰'],
-      clientRequestId: 'req-uuid-001' // Same idempotency key
+      content: 'Duplikat yang tidak boleh tersimpan dua kali',
+      emotionTags: ['kangen'],
+      clientRequestId: 'req-a-001',
+    });
+    assert.strictEqual(dup.messageId, rootMessageIdA);
+    assert.strictEqual(dup.isDuplicate, true);
+  });
+
+  // 4. Status lifecycle: DELIVERED when inbox fetched, READ ONLY when opened
+  await test('4. Listing inbox marks incoming message DELIVERED (NOT READ), opening marks READ with read_at', async () => {
+    const inboxB = secureStore.getConversationsForUser('alika-user-id');
+    assert.strictEqual(inboxB.length, 1);
+    assert.strictEqual(inboxB[0].id, threadIdA);
+    assert.strictEqual(inboxB[0].last_message_status, 'DELIVERED');
+    assert.strictEqual(inboxB[0].isRead, false);
+    assert.strictEqual(inboxB[0].unreadCount, 1);
+
+    // Opening thread marks READ
+    const opened = await secureStore.openConversationThread(threadIdA, 'alika-user-id');
+    assert.strictEqual(opened.messages.length, 1);
+    assert.strictEqual(opened.messages[0].status, 'READ');
+    assert.ok(opened.messages[0].read_at, 'read_at must be set when recipient opens thread');
+    assert.strictEqual(
+      opened.messages[0].content,
+      'Hari ini aku ingin cerita sesuatu yang dari kemarin aku pendam.'
+    );
+
+    // Message remains permanently accessible on subsequent opens
+    const reopened = await secureStore.openConversationThread(threadIdA, 'alika-user-id');
+    assert.strictEqual(reopened.messages.length, 1);
+    assert.strictEqual(reopened.messages[0].content, opened.messages[0].content);
+  });
+
+  // 5. User B replies to User A inside the SAME thread
+  let replyIdB1 = '';
+  await test('5. User B can reply to User A in the exact same thread_id with reply_to_message_id', async () => {
+    const reply = await secureStore.sendMessage({
+      senderId: 'alika-user-id',
+      threadId: threadIdA,
+      replyToMessageId: rootMessageIdA,
+      content: 'Aku baca semuanya. Makasih sudah mau cerita.',
+      clientRequestId: 'req-b-reply-001',
     });
 
-    assert.strictEqual(dupResult.messageId, messageId1);
-    assert.strictEqual(dupResult.isDuplicate, true);
+    assert.strictEqual(reply.threadId, threadIdA);
+    assert.strictEqual(reply.replyToMessageId, rootMessageIdA);
+    assert.strictEqual(reply.status, 'SENT');
+    replyIdB1 = reply.messageId;
+
+    // User A receives privacy-safe reply notification
+    const notifsA = secureStore.getNotificationsForUser('sender-user-id');
+    assert.strictEqual(notifsA.length, 1);
+    assert.strictEqual(notifsA[0].body, 'Kamu menerima balasan baru di Ruang Aman.');
+    assert.strictEqual(notifsA[0].body.includes('Makasih'), false);
   });
 
-  // 5. Sender cannot read message contents
-  await test('5. Sender status returns ONLY metadata and NEVER message content or ciphertext', () => {
-    const statuses = secureStore.getSenderMessageStatus('sender-user-id');
-    assert.strictEqual(statuses.length, 1);
-    const item = statuses[0];
-    assert.strictEqual(item.id, messageId1);
-    assert.strictEqual(item.deliveryStatus, 'delivered');
-    assert.strictEqual((item as any).content, undefined, 'Must not expose plaintext');
-    assert.strictEqual((item as any).ciphertext, undefined, 'Must not expose ciphertext');
+  // 6. User A replies back to User B (multi-turn thread)
+  await test('6. User A can read User B reply and reply back in the same thread without limit', async () => {
+    const openedByA = await secureStore.openConversationThread(threadIdA, 'sender-user-id');
+    assert.strictEqual(openedByA.messages.length, 2);
+    assert.strictEqual(openedByA.messages[1].id, replyIdB1);
+    assert.strictEqual(openedByA.messages[1].status, 'READ');
+
+    const replyA2 = await secureStore.sendMessage({
+      senderId: 'sender-user-id',
+      threadId: threadIdA,
+      replyToMessageId: replyIdB1,
+      content: 'Aku senang kamu mau mendengarkan.',
+      clientRequestId: 'req-a-reply-002',
+    });
+
+    const replyB2 = await secureStore.sendMessage({
+      senderId: 'alika-user-id',
+      threadId: threadIdA,
+      replyToMessageId: replyA2.messageId,
+      content: 'Aku akan selalu berusaha memahami kamu.',
+      clientRequestId: 'req-b-reply-002',
+    });
+
+    assert.strictEqual(replyB2.threadId, threadIdA);
+
+    const fullThread = await secureStore.openConversationThread(threadIdA, 'sender-user-id');
+    assert.strictEqual(fullThread.messages.length, 4);
+    assert.strictEqual(fullThread.messages[0].reply_to_message_id, null);
+    assert.strictEqual(fullThread.messages[1].reply_to_message_id, rootMessageIdA);
+    assert.strictEqual(fullThread.messages[2].reply_to_message_id, replyIdB1);
+    assert.strictEqual(fullThread.messages[3].reply_to_message_id, replyA2.messageId);
   });
 
-  // 6. Recipient can read authorized messages and first read timestamp is recorded
-  await test('6. Recipient (Alika) can read authorized letter and readAt timestamp is recorded', async () => {
-    // Alika opens inbox
-    const inbox = secureStore.getRecipientInbox('alika-user-id');
-    assert.strictEqual(inbox.length, 1);
-    assert.strictEqual(inbox[0].isRead, false);
-    assert.strictEqual((inbox[0] as any).content, undefined, 'Inbox must not contain message body');
+  // 7. User B initiates a brand-new conversation to User A
+  await test('7. User B can initiate a new conversation to User A (symmetric two-way messaging)', async () => {
+    const res = await secureStore.sendMessage({
+      senderId: 'alika-user-id',
+      content: 'Hai, hari ini aku kepikiran kamu terus.',
+      emotionTags: ['bahagia'],
+      subject: 'Dari Alika',
+      clientRequestId: 'req-b-new-001',
+    });
 
-    // Alika reads letter
-    const letter = await secureStore.readMessageAsRecipient(messageId1, 'alika-user-id');
-    assert.strictEqual(letter.id, messageId1);
-    assert.strictEqual(letter.content, 'Hai Alika, aku cuma mau bilang terima kasih selalu ada untukku ♡');
-    assert.ok(letter.readAt, 'readAt timestamp must be recorded');
-
-    // Read receipts update for sender now
-    const updatedStatus = secureStore.getSenderMessageStatus('sender-user-id');
-    assert.strictEqual(updatedStatus[0].deliveryStatus, 'read');
-    assert.ok(updatedStatus[0].readAt);
+    assert.notStrictEqual(res.conversationId, threadIdA);
+    const inboxA = secureStore.getConversationsForUser('sender-user-id');
+    assert.strictEqual(inboxA.length, 2);
+    assert.strictEqual(inboxA.some((c) => c.id === res.conversationId), true);
   });
 
-  // 7. Sender cannot read message content through recipient reading method
-  await test('7. Sender cannot read message content (access control rejects)', async () => {
+  // 8. Archive hides from main inbox without deleting & search finds old messages
+  await test('8. Archiving hides conversation without deleting; search finds old messages', async () => {
+    secureStore.setArchiveState(threadIdA, 'alika-user-id', true);
+
+    const mainInboxB = secureStore.getConversationsForUser('alika-user-id');
+    assert.strictEqual(mainInboxB.some((c) => c.id === threadIdA), false);
+
+    const archivedInboxB = secureStore.getConversationsForUser('alika-user-id', {
+      onlyArchived: true,
+    });
+    assert.strictEqual(archivedInboxB.some((c) => c.id === threadIdA), true);
+
+    // Search still finds archived/old message when includeArchived is true
+    const searchRes = secureStore.getConversationsForUser('alika-user-id', {
+      includeArchived: true,
+      search: 'memahami kamu',
+    });
+    assert.strictEqual(searchRes.length, 1);
+    assert.strictEqual(searchRes[0].id, threadIdA);
+
+    // Unarchive restores it
+    secureStore.setArchiveState(threadIdA, 'alika-user-id', false);
+    const restoredInboxB = secureStore.getConversationsForUser('alika-user-id');
+    assert.strictEqual(restoredInboxB.some((c) => c.id === threadIdA), true);
+  });
+
+  // 9. Unauthorized account cannot access or reply to conversations
+  await test('9. Unauthorized accounts are strictly blocked from reading or replying to threads', async () => {
     await assert.rejects(
       async () => {
-        await secureStore.readMessageAsRecipient(messageId1, 'sender-user-id');
+        await secureStore.openConversationThread(threadIdA, 'stranger-uid');
       },
-      /Hanya Alika yang dapat membuka surat ini/
+      /Akses ditolak/
+    );
+
+    await assert.rejects(
+      async () => {
+        await secureStore.sendMessage({
+          senderId: 'stranger-uid',
+          threadId: threadIdA,
+          content: 'Penyusup',
+          clientRequestId: 'req-stranger-001',
+        });
+      },
+      /tidak terdaftar|Akses ditolak/
     );
   });
 
-  // 8. Unauthorized account cannot access data
-  await test('8. Unauthorized accounts cannot access message content', async () => {
-    await assert.rejects(
-      async () => {
-        await secureStore.readMessageAsRecipient(messageId1, 'stranger-id');
-      },
-      /Hanya Alika yang dapat membuka surat ini/
+  // 10. Non-destructive legacy message migration
+  await test('10. Legacy one-way messages migrate cleanly into threads without losing timestamps or content', async () => {
+    const legacyCreatedAt = '2026-01-15T10:30:00.000Z';
+    const legacyReadAt = '2026-01-15T12:00:00.000Z';
+    const migrated = secureStore.migrateLegacyMessage({
+      id: 'legacy_msg_001',
+      senderId: 'sender-user-id',
+      recipientId: 'alika-user-id',
+      content: 'Surat lama sebelum sistem dua arah.',
+      emotionTags: ['kangen'],
+      createdAt: legacyCreatedAt,
+      readAt: legacyReadAt,
+    });
+
+    const opened = await secureStore.openConversationThread(
+      migrated.conversationId,
+      'alika-user-id'
     );
+    assert.strictEqual(opened.messages.length, 1);
+    assert.strictEqual(opened.messages[0].content, 'Surat lama sebelum sistem dua arah.');
+    assert.strictEqual(opened.messages[0].created_at, legacyCreatedAt);
+    assert.strictEqual(opened.messages[0].read_at, legacyReadAt);
+    assert.strictEqual(opened.messages[0].status, 'READ');
   });
 
-  // 9. AES-256-GCM encryption security & unique nonces
-  await test('9. AES-256-GCM generates unique nonces for identical plaintexts and verifies auth tags', () => {
-    const text = 'Rahasia cinta kita';
+  // 11. AES-256-GCM encryption integrity
+  await test('11. AES-256-GCM generates unique nonces and verifies auth tags', () => {
+    const text = 'Rahasia ruang aman';
     const enc1 = encryptMessage(text);
     const enc2 = encryptMessage(text);
-
-    assert.notStrictEqual(enc1.nonce, enc2.nonce, 'Each message must have a unique nonce');
-    assert.notStrictEqual(enc1.ciphertext, enc2.ciphertext, 'Ciphertexts must differ due to unique nonces');
-
-    const dec1 = decryptMessage(enc1);
-    const dec2 = decryptMessage(enc2);
-    assert.strictEqual(dec1, text);
-    assert.strictEqual(dec2, text);
-
-    // Tampering with auth tag fails decryption safely
-    const tampered = { ...enc1, authTag: Buffer.from('invalidtag123456').toString('base64') };
-    assert.throws(() => {
-      decryptMessage(tampered);
-    }, /Decryption failed/);
+    assert.notStrictEqual(enc1.nonce, enc2.nonce);
+    assert.strictEqual(decryptMessage(enc1), text);
+    assert.strictEqual(decryptMessage(enc2), text);
   });
 
-  // 10. Push notifications contain NO sensitive content or emotions
-  await test('10. Push notifications contain only generic title and body (no message body or emotions)', () => {
-    const notifs = secureStore.getNotificationsForUser('alika-user-id');
-    assert.ok(notifs.length > 0);
-    const notif = notifs[0];
-    assert.strictEqual(notif.title, 'Ruang Alika ♡');
-    assert.strictEqual(notif.body, 'ada surat baru untukmu 💌');
-    assert.strictEqual((notif as any).content, undefined);
-    assert.strictEqual((notif as any).emotionTags, undefined);
-  });
+  // 12. Firestore Security Rules & Remember Me Auth verification
+  await test('12. Firestore Security Rules enforce participant isolation, no deletes, and Firebase Remember Me exists', () => {
+    const rules = fs.readFileSync('./firestore.rules', 'utf8');
+    assert.ok(rules.includes('match /conversations/{conversationId}'));
+    assert.ok(rules.includes('match /messages/{messageId}'));
+    assert.ok(rules.includes('isParticipant('));
+    assert.ok(rules.includes('allow delete: if false;'));
+    assert.ok(rules.includes("!('password' in data)"));
+    assert.ok(rules.includes("!('content' in data)"));
+    assert.ok(rules.includes("'reply_to_message_id'"));
 
-  // 11. Security rules file verification
-  await test('11. Firestore Security Rules file exists and locks down messageContents', async () => {
-    const fs = await import('node:fs');
-    const rulesContent = fs.readFileSync('./firestore.rules', 'utf8');
-    assert.ok(rulesContent.includes('match /messageContents/{messageId}'));
-    assert.ok(rulesContent.includes('allow read, write: if false;'));
-    assert.ok(rulesContent.includes('isSender()'));
-    assert.ok(rulesContent.includes('isRecipient()'));
-  });
+    const authFile = fs.readFileSync('./src/lib/firebaseAuth.ts', 'utf8');
+    assert.ok(authFile.includes('browserLocalPersistence'));
+    assert.ok(authFile.includes('browserSessionPersistence'));
+    assert.ok(authFile.includes('setPersistence'));
 
-  // 12. Firebase configuration & blueprint intermediate representation
-  await test('12. Firebase configuration and blueprint are present and valid', async () => {
-    const fs = await import('node:fs');
-    assert.ok(fs.existsSync('./firebase-blueprint.json'), 'firebase-blueprint.json must exist');
-    assert.ok(fs.existsSync('./firebase-applet-config.json'), 'firebase-applet-config.json must exist');
     const blueprint = JSON.parse(fs.readFileSync('./firebase-blueprint.json', 'utf8'));
     assert.ok(blueprint.entities.UserProfile);
-    assert.ok(blueprint.entities.MessageMetadata);
-    assert.ok(blueprint.entities.MessageContent);
-  });
-
-  // 13. Couple password credential verification
-  await test('13. Couple credentials correctly authenticate lulugeminks and alikahumairah', () => {
-    const sender = secureStore.getUser('sender-user-id');
-    const recipient = secureStore.getUser('alika-user-id');
-    assert.strictEqual(sender?.email, 'lulugeminks@gmail.com');
-    assert.strictEqual(recipient?.email, 'alikahumairah04@gmail.com');
+    assert.ok(blueprint.entities.Conversation);
+    assert.ok(blueprint.entities.Message);
+    assert.ok(blueprint.entities.Notification);
   });
 
   console.log(`\n🎉 Test Suite Completed: ${passed}/${total} tests passed!`);

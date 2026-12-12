@@ -3,17 +3,24 @@ import { AnimatePresence, motion } from 'motion/react';
 import { EmotionSelector } from './EmotionSelector.js';
 import { GlassOverlay } from './GlassOverlay.js';
 import { Send, Heart, AlertCircle, X, CheckCircle2 } from 'lucide-react';
+import {
+  createConversationWithMessage,
+  type AppUser,
+} from '../lib/conversationService.js';
 import { naturalBounceVariants, SPRING_BOUNCE, SPRING_TACTILE, toastVariants } from '../lib/motion.js';
 
 interface LetterComposerProps {
-  onMessageSent: () => void;
+  currentUser: AppUser;
+  onMessageSent: (conversationId?: string) => void;
   isDark?: boolean;
 }
 
 export const LetterComposer: React.FC<LetterComposerProps> = ({
+  currentUser,
   onMessageSent,
   isDark = false,
 }) => {
+  const [subject, setSubject] = useState<string>('');
   const [selectedEmotions, setSelectedEmotions] = useState<string[]>([]);
   const [content, setContent] = useState<string>('');
   const [isConfirming, setIsConfirming] = useState<boolean>(false);
@@ -51,42 +58,34 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
     setErrorMessage(null);
 
     try {
-      const response = await fetch('/api/messages/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer sender-token',
-        },
-        body: JSON.stringify({
-          content: content.trim(),
-          emotionTags: selectedEmotions,
-          clientRequestId: clientRequestIdRef.current,
-        }),
+      const result = await createConversationWithMessage({
+        user: currentUser,
+        content: content.trim(),
+        emotionTags: selectedEmotions,
+        subject: subject.trim(),
+        clientRequestId: clientRequestIdRef.current,
       });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Gagal mengirim surat.');
-      }
-
-      // Clear draft ONLY after server persistence is confirmed
+      // Clear draft ONLY after permanent Firestore persistence is confirmed
+      setSubject('');
       setContent('');
       setSelectedEmotions([]);
       clientRequestIdRef.current = generateUUID();
       setIsConfirming(false);
 
-      setSuccessNotice('suratmu sudah sampai ♡');
+      setSuccessNotice('suratmu sudah terkirim ♡');
       setTimeout(() => {
         setSuccessNotice(null);
       }, 5000);
 
-      onMessageSent();
-    } catch (err: any) {
-      // Preserve draft in memory so the sender can retry
-      setErrorMessage(
-        err.message || 'Koneksi terputus. Suratmu tetap aman di sini, silakan coba lagi.'
-      );
+      onMessageSent(result.conversationId);
+    } catch (err: unknown) {
+      // Preserve draft in memory so the user can retry without losing their letter
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Koneksi terputus. Suratmu tetap aman di sini, silakan coba lagi.';
+      setErrorMessage(msg);
       setIsConfirming(false);
     } finally {
       setIsSubmitting(false);
@@ -115,7 +114,7 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
                   {successNotice}
                 </p>
                 <p className="text-[11px] text-[#34593E] dark:text-emerald-200/80 mt-0.5 truncate">
-                  terenkripsi aman & telah hilang dari ruang ini
+                  tersimpan permanen di ruang percakapan kalian
                 </p>
               </div>
             </div>
@@ -186,14 +185,25 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
         </div>
 
         {/* 2. Stationery Letter Writing Area (separated cleanly by soft surface tint) */}
-        <div className="rounded-2xl bg-[#FFFDF9] dark:bg-[#1C161B] p-4 sm:p-5 transition-colors">
+        <div className="rounded-2xl bg-[#FFFDF9] dark:bg-[#1C161B] p-4 sm:p-5 transition-colors space-y-3">
+          <input
+            type="text"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            disabled={isSubmitting}
+            maxLength={120}
+            placeholder="judul surat (opsional)..."
+            aria-label="Judul surat opsional"
+            className="w-full bg-transparent outline-none text-sm font-medium text-[#493D45] dark:text-[#FAF0EC] placeholder:text-[#7F7078]/50 dark:placeholder:text-[#B9A7B0]/45 pb-2.5 border-b border-[#EFE5DA] dark:border-white/8"
+          />
+
           <textarea
             ref={textareaRef}
             value={content}
             onChange={(e) => setContent(e.target.value)}
             disabled={isSubmitting}
             placeholder="tulis aja semuanya di sini..."
-            aria-label="Tulis pesan untuk Alika"
+            aria-label={`Tulis pesan untuk ${currentUser.partnerName}`}
             rows={5}
             className="w-full bg-transparent resize-none outline-none font-handwriting text-2xl sm:text-[27px] text-[#493D45] dark:text-[#FAF0EC] placeholder:text-[#7F7078]/50 dark:placeholder:text-[#B9A7B0]/45 leading-relaxed min-h-[176px]"
           />
@@ -209,7 +219,7 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
         {/* 3. Primary Send Action */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-1">
           <p className="text-xs text-[#7F7078] dark:text-[#B9A7B0] order-2 sm:order-1 text-center sm:text-left">
-            rahasia & satu arah · hanya bisa dibaca oleh alika
+            privat & tersimpan permanen · dapat dibalas kapan saja
           </p>
 
           <motion.button
@@ -225,12 +235,12 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
             }`}
           >
             <Send className="w-4 h-4" />
-            <span>kirim ke alika ♡</span>
+            <span>kirim ke {currentUser.partnerName.toLowerCase()}</span>
           </motion.button>
         </div>
       </form>
 
-      {/* Critical Confirmation Glass Overlay (dismissible={false} to prevent accidental outside-tap dismissal) */}
+      {/* Critical Confirmation Glass Overlay */}
       <GlassOverlay
         isOpen={isConfirming}
         onClose={() => {
@@ -256,7 +266,7 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
           </h3>
 
           <p className="text-xs sm:text-sm text-[#7F7078] dark:text-[#B9A7B0] leading-relaxed mb-6">
-            setelah terkirim, kamu nggak bisa membaca tulisan ini lagi dari akunmu.
+            surat ini akan tersimpan permanen di percakapan kalian dan bisa dibaca serta dibalas oleh {currentUser.partnerName} kapan saja.
           </p>
 
           <div className="flex flex-col gap-2.5">
@@ -268,7 +278,7 @@ export const LetterComposer: React.FC<LetterComposerProps> = ({
               onClick={handleConfirmSend}
               className="w-full min-h-[48px] rounded-2xl bg-[#D97E9C] hover:bg-[#CC6F8E] text-white font-semibold text-sm transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-65"
             >
-              {isSubmitting ? <span>mengenkripsi & mengirim...</span> : <span>kirim sekarang ♡</span>}
+              {isSubmitting ? <span>menyimpan & mengirim...</span> : <span>kirim sekarang ♡</span>}
             </motion.button>
 
             <motion.button

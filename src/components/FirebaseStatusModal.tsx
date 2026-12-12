@@ -125,7 +125,7 @@ VITE_FIREBASE_MEASUREMENT_ID="G-..."`;
                 <strong className="text-[#493D45] dark:text-[#FAF0EC]">Integritas:</strong> GCM Auth Tag diverifikasi ketat sebelum konten didekripsi.
               </li>
               <li>
-                <strong className="text-[#493D45] dark:text-[#FAF0EC]">Akses Satu Arah:</strong> Pengirim tidak memiliki endpoint atau izin baca setelah surat tersimpan.
+                <strong className="text-[#493D45] dark:text-[#FAF0EC]">Akses Dua Arah Terproteksi:</strong> Hanya dua akun peserta percakapan yang dapat membaca, mengirim, dan membalas pesan.
               </li>
             </ul>
           </section>
@@ -149,7 +149,7 @@ VITE_FIREBASE_MEASUREMENT_ID="G-..."`;
               </motion.button>
             </div>
             <p className="text-xs text-[#7F7078] dark:text-[#B9A7B0] leading-relaxed">
-              Skema koleksi <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">users</span>, <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">messages</span>, dan <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">messageContents</span> diamankan oleh <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">firestore.rules</span> yang memblokir pembacaan konten dari klien secara langsung.
+              Skema koleksi <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">users</span>, <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">conversations</span>, <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">messages</span>, dan <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">notifications</span> diamankan oleh <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">firestore.rules</span> berbasis <span className="font-mono text-[11px] text-[#493D45] dark:text-[#FAF0EC]">participant_ids</span> dan Firebase Auth.
             </p>
           </section>
         </div>

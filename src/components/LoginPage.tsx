@@ -1,17 +1,21 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Heart, Lock, Mail, KeyRound, Eye, EyeOff, ShieldCheck } from 'lucide-react';
-import type { UserProfile } from '../server/storage.js';
+import {
+  loginWithEmail,
+  getRememberMePreference,
+  getFirebaseAuthErrorMessage,
+} from '../lib/firebaseAuth.js';
 import { naturalBounceVariants, SPRING_BOUNCE, SPRING_TACTILE } from '../lib/motion.js';
 
 interface LoginPageProps {
-  onLoginSuccess: (user: UserProfile, token: string) => void;
   onOpenFirebaseModal: () => void;
 }
 
-export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFirebaseModal }) => {
+export const LoginPage: React.FC<LoginPageProps> = ({ onOpenFirebaseModal }) => {
   const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
+  const [rememberMe, setRememberMe] = useState<boolean>(() => getRememberMePreference());
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -21,26 +25,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
     setErrorMessage(null);
     setIsLoading(true);
 
-    const targetEmail = email.trim().toLowerCase();
-
     try {
-      const res = await fetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: targetEmail,
-          password,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Email atau kata sandi tidak cocok.');
-      }
-
-      onLoginSuccess(data.user, data.token);
-    } catch (err: any) {
-      setErrorMessage(err.message || 'Gagal masuk. Periksa kembali email dan kata sandi.');
+      await loginWithEmail(email, password, rememberMe);
+      // Session state & profile sync are handled automatically by Firebase onAuthStateChanged in App.tsx
+    } catch (err: unknown) {
+      setErrorMessage(getFirebaseAuthErrorMessage(err));
     } finally {
       setIsLoading(false);
     }
@@ -61,18 +50,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
 
         <div className="space-y-2">
           <h1 className="font-handwriting text-fluid-display font-bold text-[#493D45] dark:text-[#FAF0EC]">
-            ruang alika ♡
+            ruang aman ♡
           </h1>
           <p className="text-sm sm:text-base text-[#7F7078] dark:text-[#B9A7B0] max-w-md mx-auto lg:mx-0 leading-relaxed">
-            kotak surat privat satu arah untuk mencurahkan isi hati dengan jujur, lembut, dan aman.
+            ruang surat pribadi dua arah untuk menyampaikan pikiran, perasaan, dan cerita dengan tenang tanpa tekanan membalas cepat.
           </p>
         </div>
 
-        {/* Desktop-only calm stationery note explaining the 2 private roles */}
+        {/* Desktop-only calm stationery note */}
         <div className="hidden lg:block pt-4 border-t border-[#EBDCD0]/70 dark:border-white/10 max-w-md space-y-3 text-xs text-[#7F7078] dark:text-[#B9A7B0]">
           <p className="leading-relaxed">
-            <strong className="text-[#493D45] dark:text-[#FAF0EC] font-semibold">Satu arah & rahasia:</strong>{' '}
-            setelah surat tersimpan terenkripsi, isi surat hilang dari akun pengirim dan hanya bisa dibuka di kotak surat Alika.
+            <strong className="text-[#493D45] dark:text-[#FAF0EC] font-semibold">Dua arah & tersimpan permanen:</strong>{' '}
+            keduanya bisa saling menulis, membaca, dan membalas dalam rangkaian percakapan kapan pun merasa siap.
           </p>
           <button
             type="button"
@@ -80,7 +69,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
             className="inline-flex items-center gap-1.5 font-medium text-[#D97E9C] dark:text-[#F2AEC4] hover:underline cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Lihat detail enkripsi AES-256-GCM & Firebase</span>
+            <span>Lihat detail keamanan & penyimpanan Firebase</span>
           </button>
         </div>
       </div>
@@ -99,7 +88,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
               className="text-xs font-medium text-[#7F7078] dark:text-[#B9A7B0] hover:text-[#D97E9C] dark:hover:text-[#F2AEC4] flex items-center gap-1 transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-              <span>Terenkripsi</span>
+              <span>Firebase Auth</span>
             </button>
           </div>
 
@@ -172,6 +161,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
               </div>
             </div>
 
+            {/* Real Firebase Persistence Remember Me Toggle */}
+            <label
+              htmlFor="remember-me"
+              className="flex items-center gap-2.5 pt-0.5 text-xs text-[#7F7078] dark:text-[#B9A7B0] cursor-pointer select-none"
+            >
+              <input
+                id="remember-me"
+                type="checkbox"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+                className="w-4 h-4 rounded border-[#E8D9CC] dark:border-white/20 accent-[#D97E9C] cursor-pointer"
+              />
+              <span>Ingat saya di perangkat ini (tetap masuk saat browser ditutup)</span>
+            </label>
+
             <motion.button
               type="submit"
               disabled={isLoading}
@@ -190,7 +194,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess, onOpenFire
         </div>
 
         <p className="mt-4 text-center text-xs text-[#7F7078] dark:text-[#B9A7B0] px-2 leading-relaxed">
-          Gunakan email pengirim untuk menulis surat, atau email penerima untuk membuka kotak surat Alika.
+          Masuk dengan akun pribadimu untuk membaca, mengirim, dan membalas pesan di Ruang Aman.
         </p>
       </div>
     </div>

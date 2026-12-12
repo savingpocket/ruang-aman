@@ -1,68 +1,615 @@
 rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Ruang Aman (Two-Way Private Async Messaging)
+// ===============================================================
+//
+// Collection: /users/{userId}
+// Document ID: Firebase Auth UID
+// Fields:
+//   - user_id: string (required, immutable, == userId == request.auth.uid, max 128 chars)
+//   - email: string (required, immutable, valid email, max 254 chars, matches auth token email)
+//   - display_name: string (required, 1..100 chars)
+//   - created_at: timestamp (required, immutable)
+//   - last_login: timestamp (required)
+//   - updated_at: timestamp (required)
+//   NOTE: Never stores `password` or privilege/role fields.
+//
+// Collection: /conversations/{conversationId}
+// Document ID: conversationId
+// Fields:
+//   - conversation_id: string (required, immutable, == conversationId, max 128 chars)
+//   - created_by: string (required, immutable, == request.auth.uid on create, max 128 chars)
+//   - created_by_email: string | null (optional, immutable, valid email, max 254 chars)
+//   - created_at: timestamp (required, immutable)
+//   - updated_at: timestamp (required)
+//   - participant_ids: list<string> (required, 1..2 UIDs; on update, a participant may only append their own UID)
+//   - participant_emails: list<string> (required, immutable, exactly 2 lowercase emails)
+//   - participant_names: map (optional, max 4 entries)
+//   - subject: string (optional, max 200 chars)
+//   - last_message_at: timestamp | null (optional)
+//   - last_message_sender_id: string | null (optional, max 128 chars)
+//   - last_message_sender_email: string | null (optional, max 254 chars)
+//   - last_message_status: string | null (optional, 'SENT' | 'DELIVERED' | 'READ')
+//   - message_count: int (optional, >= 0)
+//   - archived_by: list<string> (optional, max 2 entries)
+//   - unread_by: list<string> (optional, max 2 entries)
+//   - unread_counts: map (optional, max 4 entries)
+//   - emotion_tags: list<string> (optional, max 10 entries)
+//
+// Collection: /conversations/{conversationId}/messages/{messageId}
+// Document ID: messageId
+// Fields:
+//   - message_id: string (required, immutable, == messageId, max 128 chars)
+//   - thread_id: string (required, immutable, == conversationId, max 128 chars)
+//   - sender_id: string (required, immutable, == request.auth.uid on create, max 128 chars)
+//   - sender_email: string (optional, immutable, valid email, max 254 chars)
+//   - sender_name: string (optional, immutable, max 100 chars)
+//   - recipient_id: string | null (optional, max 128 chars)
+//   - recipient_email: string | null (optional, valid email, max 254 chars)
+//   - content: string (required, immutable, 1..20000 chars)
+//   - emotion_tags: list<string> (optional, max 10 entries)
+//   - reply_to_id: string | null (optional, max 128 chars)
+//   - reply_to_message_id: string | null (optional, max 128 chars)
+//   - client_request_id: string (optional, max 128 chars)
+//   - status: string (required, create: 'SENT'|'DELIVERED', update by recipient: 'DELIVERED'|'READ')
+//   - created_at: timestamp (required, immutable)
+//   - read_at: timestamp | null (required, create: null, update: timestamp when status == 'READ')
+//   - updated_at: timestamp | null (optional)
+//
+// Collection: /notifications/{notificationId}
+// Document ID: notificationId
+// Fields:
+//   - notification_id: string (optional, max 128 chars)
+//   - sender_id: string (required, immutable, == request.auth.uid on create, max 128 chars)
+//   - sender_email: string (optional, valid email, max 254 chars)
+//   - sender_name: string (optional, max 100 chars)
+//   - recipient_id: string | null (optional, max 128 chars; recipient may bind their own UID)
+//   - recipient_email: string | null (optional, valid email, max 254 chars)
+//   - conversation_id: string (optional, max 128 chars)
+//   - thread_id: string (optional, max 128 chars)
+//   - message_id: string (optional, max 128 chars)
+//   - type: string (required, immutable, 'NEW_MESSAGE' | 'NEW_REPLY')
+//   - title: string (optional, max 160 chars)
+//   - body: string (optional, max 300 chars)
+//   - is_read: bool (required, create: false, update by recipient: bool)
+//   - read_at: timestamp | null (optional)
+//   - created_at: timestamp (required, immutable)
+//   - updated_at: timestamp | null (optional)
+//   NOTE: NEVER stores plaintext `content`.
+//
+// Collection: /pushSubscriptions/{subscriptionId}
+// Document ID: subscriptionId
+// Fields:
+//   - id: string (optional, max 128 chars)
+//   - userId: string (required, immutable, == request.auth.uid, max 128 chars)
+//   - endpoint: string (required, https/http URL, max 2048 chars)
+//   - publicKey: string (optional, max 512 chars)
+//   - authSecret: string (optional, max 512 chars)
+//   - keys: map (optional, max 4 entries)
+//   - createdAt: string | timestamp (optional)
+//   - updatedAt: string | timestamp (optional)
+//
+// Legacy Collections (Non-Destructive Migration):
+//   - /messages/{messageId}: read-only for senderId or recipientId; writes denied
+//   - /messageContents/{messageId}: all client reads/writes denied
+//
+// ===============================================================
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Helper functions
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
     function isAuthenticated() {
       return request.auth != null;
     }
-    
-    function isUser(uid) {
-      return isAuthenticated() && request.auth.uid == uid;
-    }
-    
-    function getUserRole() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
-    }
-    
-    function isSender() {
-      return isAuthenticated() && getUserRole() == 'sender';
-    }
-    
-    function isRecipient() {
-      return isAuthenticated() && getUserRole() == 'recipient';
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // 1. Users collection
-    // Users can only read their own profile; no client-side role escalation allowed.
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+             email.size() > 3 &&
+             email.size() <= 254 &&
+             email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string &&
+             url.size() <= 2048 &&
+             (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+             (data[field] is string &&
+              data[field].size() >= minLen &&
+              data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableString(data, field, maxLen) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalNullableEmail(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             isValidEmail(data[field]);
+    }
+
+    function isValidOptionalNullableTimestamp(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             data[field] is timestamp;
+    }
+
+    function isValidList(val, maxSize) {
+      return val is list && val.size() <= maxSize;
+    }
+
+    function isParticipant(data) {
+      return isAuthenticated() && (
+        request.auth.uid in data.participant_ids ||
+        (request.auth.token.email != null &&
+         request.auth.token.email.lower() in data.participant_emails)
+      );
+    }
+
+    function isParentParticipant(conversationId) {
+      let convPath = /databases/$(database)/documents/conversations/$(conversationId);
+      return isAuthenticated() &&
+             exists(convPath) &&
+             isParticipant(get(convPath).data);
+    }
+
+    function isParentParticipantAfter(conversationId) {
+      let convPath = /databases/$(database)/documents/conversations/$(conversationId);
+      return isAuthenticated() &&
+             existsAfter(convPath) &&
+             isParticipant(getAfter(convPath).data);
+    }
+
+    function isNotificationRecipient(data) {
+      return isAuthenticated() && (
+        data.recipient_id == request.auth.uid ||
+        (request.auth.token.email != null &&
+         data.recipient_email == request.auth.token.email.lower())
+      );
+    }
+
+    // ===============================================================
+    // Domain Validators (Called in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasOnlyAllowedFields([
+               'user_id',
+               'email',
+               'display_name',
+               'created_at',
+               'last_login',
+               'updated_at'
+             ]) &&
+             hasRequiredFields([
+               'user_id',
+               'email',
+               'display_name',
+               'created_at',
+               'last_login',
+               'updated_at'
+             ]) &&
+             !('password' in data) &&
+             data.user_id is string &&
+             data.user_id == userId &&
+             data.user_id == request.auth.uid &&
+             data.user_id.size() > 0 &&
+             data.user_id.size() <= 128 &&
+             isValidEmail(data.email) &&
+             (request.auth.token.email == null ||
+              data.email.lower() == request.auth.token.email.lower()) &&
+             data.display_name is string &&
+             data.display_name.size() > 0 &&
+             data.display_name.size() <= 100 &&
+             data.created_at is timestamp &&
+             data.last_login is timestamp &&
+             data.updated_at is timestamp;
+    }
+
+    function isValidConversation(data, conversationId) {
+      return hasOnlyAllowedFields([
+               'conversation_id',
+               'created_by',
+               'created_by_email',
+               'created_at',
+               'updated_at',
+               'participant_ids',
+               'participant_emails',
+               'participant_names',
+               'last_message_at',
+               'last_message_sender_id',
+               'last_message_sender_email',
+               'last_message_status',
+               'message_count',
+               'archived_by',
+               'unread_by',
+               'unread_counts',
+               'emotion_tags',
+               'subject'
+             ]) &&
+             hasRequiredFields([
+               'conversation_id',
+               'created_by',
+               'created_at',
+               'updated_at',
+               'participant_ids',
+               'participant_emails'
+             ]) &&
+             data.conversation_id is string &&
+             data.conversation_id == conversationId &&
+             data.conversation_id.size() > 0 &&
+             data.conversation_id.size() <= 128 &&
+             data.created_by is string &&
+             data.created_by.size() > 0 &&
+             data.created_by.size() <= 128 &&
+             isValidOptionalNullableEmail(data, 'created_by_email') &&
+             data.created_at is timestamp &&
+             data.updated_at is timestamp &&
+             data.participant_ids is list &&
+             data.participant_ids.size() >= 1 &&
+             data.participant_ids.size() <= 2 &&
+             data.participant_ids[0] is string &&
+             data.participant_ids[0].size() > 0 &&
+             data.participant_ids[0].size() <= 128 &&
+             (data.participant_ids.size() == 1 ||
+              (data.participant_ids[1] is string &&
+               data.participant_ids[1].size() > 0 &&
+               data.participant_ids[1].size() <= 128)) &&
+             data.participant_emails is list &&
+             data.participant_emails.size() == 2 &&
+             isValidEmail(data.participant_emails[0]) &&
+             isValidEmail(data.participant_emails[1]) &&
+             (!('participant_names' in data) ||
+              (data.participant_names is map && data.participant_names.size() <= 4)) &&
+             isValidOptionalNullableTimestamp(data, 'last_message_at') &&
+             isValidOptionalNullableString(data, 'last_message_sender_id', 128) &&
+             isValidOptionalNullableEmail(data, 'last_message_sender_email') &&
+             (!('last_message_status' in data) ||
+              data.last_message_status == null ||
+              data.last_message_status in ['SENT', 'DELIVERED', 'READ']) &&
+             (!('message_count' in data) ||
+              (data.message_count is int && data.message_count >= 0)) &&
+             (!('archived_by' in data) || isValidList(data.archived_by, 2)) &&
+             (!('unread_by' in data) || isValidList(data.unread_by, 2)) &&
+             (!('unread_counts' in data) ||
+              (data.unread_counts is map && data.unread_counts.size() <= 4)) &&
+             (!('emotion_tags' in data) || isValidList(data.emotion_tags, 10)) &&
+             isValidOptionalString(data, 'subject', 0, 200);
+    }
+
+    function isValidParticipantIdsUpdate() {
+      return request.resource.data.participant_ids == resource.data.participant_ids || (
+        resource.data.participant_ids.size() == 1 &&
+        request.resource.data.participant_ids.size() == 2 &&
+        !(request.auth.uid in resource.data.participant_ids) &&
+        request.auth.uid in request.resource.data.participant_ids &&
+        request.resource.data.participant_ids.hasAll(resource.data.participant_ids)
+      );
+    }
+
+    function isValidMessage(data, conversationId, messageId) {
+      return hasOnlyAllowedFields([
+               'message_id',
+               'thread_id',
+               'sender_id',
+               'sender_email',
+               'sender_name',
+               'recipient_id',
+               'recipient_email',
+               'content',
+               'emotion_tags',
+               'reply_to_id',
+               'reply_to_message_id',
+               'client_request_id',
+               'status',
+               'created_at',
+               'read_at',
+               'updated_at'
+             ]) &&
+             hasRequiredFields([
+               'message_id',
+               'thread_id',
+               'sender_id',
+               'content',
+               'status',
+               'created_at',
+               'read_at'
+             ]) &&
+             data.message_id is string &&
+             data.message_id == messageId &&
+             data.message_id.size() > 0 &&
+             data.message_id.size() <= 128 &&
+             data.thread_id is string &&
+             data.thread_id == conversationId &&
+             data.thread_id.size() > 0 &&
+             data.thread_id.size() <= 128 &&
+             data.sender_id is string &&
+             data.sender_id.size() > 0 &&
+             data.sender_id.size() <= 128 &&
+             isValidOptionalNullableEmail(data, 'sender_email') &&
+             isValidOptionalString(data, 'sender_name', 0, 100) &&
+             isValidOptionalNullableString(data, 'recipient_id', 128) &&
+             isValidOptionalNullableEmail(data, 'recipient_email') &&
+             data.content is string &&
+             data.content.size() > 0 &&
+             data.content.size() <= 20000 &&
+             (!('emotion_tags' in data) || isValidList(data.emotion_tags, 10)) &&
+             isValidOptionalNullableString(data, 'reply_to_id', 128) &&
+             isValidOptionalNullableString(data, 'reply_to_message_id', 128) &&
+             isValidOptionalString(data, 'client_request_id', 0, 128) &&
+             data.status in ['SENT', 'DELIVERED', 'READ'] &&
+             data.created_at is timestamp &&
+             (data.read_at == null || data.read_at is timestamp) &&
+             isValidOptionalNullableTimestamp(data, 'updated_at');
+    }
+
+    function isValidNotification(data) {
+      return hasOnlyAllowedFields([
+               'notification_id',
+               'sender_id',
+               'sender_email',
+               'sender_name',
+               'recipient_id',
+               'recipient_email',
+               'conversation_id',
+               'thread_id',
+               'message_id',
+               'type',
+               'title',
+               'body',
+               'is_read',
+               'read_at',
+               'created_at',
+               'updated_at'
+             ]) &&
+             hasRequiredFields([
+               'sender_id',
+               'type',
+               'is_read',
+               'created_at'
+             ]) &&
+             !('content' in data) &&
+             isValidOptionalString(data, 'notification_id', 1, 128) &&
+             data.sender_id is string &&
+             data.sender_id.size() > 0 &&
+             data.sender_id.size() <= 128 &&
+             isValidOptionalNullableEmail(data, 'sender_email') &&
+             isValidOptionalString(data, 'sender_name', 0, 100) &&
+             isValidOptionalNullableString(data, 'recipient_id', 128) &&
+             isValidOptionalNullableEmail(data, 'recipient_email') &&
+             (('recipient_id' in data && data.recipient_id is string && data.recipient_id.size() > 0) ||
+              ('recipient_email' in data && isValidEmail(data.recipient_email))) &&
+             isValidOptionalString(data, 'conversation_id', 1, 128) &&
+             isValidOptionalString(data, 'thread_id', 1, 128) &&
+             isValidOptionalString(data, 'message_id', 1, 128) &&
+             data.type in ['NEW_MESSAGE', 'NEW_REPLY'] &&
+             isValidOptionalString(data, 'title', 0, 160) &&
+             isValidOptionalString(data, 'body', 0, 300) &&
+             data.is_read is bool &&
+             isValidOptionalNullableTimestamp(data, 'read_at') &&
+             data.created_at is timestamp &&
+             isValidOptionalNullableTimestamp(data, 'updated_at');
+    }
+
+    function isValidPushSubscription(data) {
+      return hasOnlyAllowedFields([
+               'id',
+               'userId',
+               'endpoint',
+               'publicKey',
+               'authSecret',
+               'keys',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasRequiredFields(['userId', 'endpoint']) &&
+             isValidOptionalString(data, 'id', 1, 128) &&
+             data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() > 0 &&
+             data.userId.size() <= 128 &&
+             isValidUrl(data.endpoint) &&
+             isValidOptionalString(data, 'publicKey', 0, 512) &&
+             isValidOptionalString(data, 'authSecret', 0, 512) &&
+             (!('keys' in data) || (data.keys is map && data.keys.size() <= 4)) &&
+             (!('createdAt' in data) || data.createdAt is timestamp ||
+              (data.createdAt is string && data.createdAt.size() <= 64)) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp ||
+              (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    // ===============================================================
+    // 1. Users Collection
+    // ===============================================================
+    // Authenticated users can resolve partner UID/display_name (list bounded to <= 10).
+    // Only the account owner may create or update their own profile; deletion is forbidden.
     match /users/{userId} {
-      allow read: if isUser(userId);
-      allow create, update, delete: if false; // Only server/admin SDK or Cloud Functions
+      allow get: if isAuthenticated();
+      allow list: if isAuthenticated() &&
+                     request.query.limit != null &&
+                     request.query.limit <= 10;
+
+      allow create: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidUser(request.resource.data, userId) &&
+                       areImmutableFieldsUnchanged(['user_id', 'email', 'created_at']);
+
+      allow delete: if false;
     }
 
-    // 2. Messages metadata collection
+    // ===============================================================
+    // 2. Conversations Collection (Two-Way Threads)
+    // ===============================================================
+    match /conversations/{conversationId} {
+      allow read: if isParticipant(resource.data);
+
+      allow create: if isAuthenticated() &&
+                       isValidConversation(request.resource.data, conversationId) &&
+                       request.auth.uid in request.resource.data.participant_ids &&
+                       request.auth.token.email != null &&
+                       request.auth.token.email.lower() in request.resource.data.participant_emails &&
+                       request.resource.data.created_by == request.auth.uid;
+
+      allow update: if isParticipant(resource.data) &&
+                       isValidConversation(request.resource.data, conversationId) &&
+                       areImmutableFieldsUnchanged([
+                         'conversation_id',
+                         'created_by',
+                         'created_by_email',
+                         'created_at',
+                         'participant_emails'
+                       ]) &&
+                       isValidParticipantIdsUpdate();
+
+      allow delete: if false;
+
+      // =============================================================
+      // 2a. Messages Subcollection (Immutable Thread Messages)
+      // =============================================================
+      match /messages/{messageId} {
+        allow read: if isParentParticipant(conversationId);
+
+        allow create: if isParentParticipantAfter(conversationId) &&
+                         isValidMessage(request.resource.data, conversationId, messageId) &&
+                         request.resource.data.sender_id == request.auth.uid &&
+                         request.resource.data.status in ['SENT', 'DELIVERED'] &&
+                         request.resource.data.read_at == null;
+
+        allow update: if isParentParticipant(conversationId) &&
+                         resource.data.sender_id != request.auth.uid &&
+                         isValidMessage(request.resource.data, conversationId, messageId) &&
+                         request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly(['status', 'read_at', 'updated_at']) &&
+                         areImmutableFieldsUnchanged([
+                           'message_id',
+                           'thread_id',
+                           'sender_id',
+                           'sender_email',
+                           'sender_name',
+                           'content',
+                           'created_at'
+                         ]) &&
+                         request.resource.data.status in ['DELIVERED', 'READ'] &&
+                         (resource.data.status != 'READ' ||
+                          request.resource.data.status == 'READ') &&
+                         (request.resource.data.status != 'READ' ||
+                          request.resource.data.read_at is timestamp) &&
+                         (resource.data.read_at == null ||
+                          request.resource.data.read_at == resource.data.read_at) &&
+                         (request.resource.data.status != 'DELIVERED' ||
+                          request.resource.data.read_at == resource.data.read_at);
+
+        allow delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // 3. Notifications Collection (Metadata Only — No Message Content)
+    // ===============================================================
+    match /notifications/{notificationId} {
+      allow read: if isNotificationRecipient(resource.data);
+
+      allow create: if isAuthenticated() &&
+                       isValidNotification(request.resource.data) &&
+                       request.resource.data.sender_id == request.auth.uid &&
+                       request.resource.data.is_read == false &&
+                       (!('read_at' in request.resource.data) ||
+                        request.resource.data.read_at == null);
+
+      allow update: if isNotificationRecipient(resource.data) &&
+                       isValidNotification(request.resource.data) &&
+                       request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['is_read', 'read_at', 'recipient_id']) &&
+                       areImmutableFieldsUnchanged([
+                         'notification_id',
+                         'sender_id',
+                         'sender_email',
+                         'sender_name',
+                         'recipient_email',
+                         'conversation_id',
+                         'thread_id',
+                         'message_id',
+                         'type',
+                         'title',
+                         'body',
+                         'created_at'
+                       ]) &&
+                       (!('recipient_id' in request.resource.data.diff(resource.data).affectedKeys()) ||
+                        request.resource.data.recipient_id == request.auth.uid) &&
+                       (!request.resource.data.is_read ||
+                        !('read_at' in request.resource.data) ||
+                        request.resource.data.read_at is timestamp);
+
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // 4. Push Subscriptions Collection (Owner-Only)
+    // ===============================================================
+    match /pushSubscriptions/{subscriptionId} {
+      allow read: if isAuthenticated() &&
+                     resource.data.userId == request.auth.uid;
+
+      allow create: if isAuthenticated() &&
+                       isValidPushSubscription(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid &&
+                       isValidPushSubscription(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['userId', 'createdAt']);
+
+      allow delete: if isAuthenticated() &&
+                       resource.data.userId == request.auth.uid;
+    }
+
+    // ===============================================================
+    // 5. Legacy Collections (Non-Destructive Migration)
+    // ===============================================================
     match /messages/{messageId} {
-      // Recipient (Alika) can read messages sent to her
-      allow read: if isRecipient() && resource.data.recipientId == request.auth.uid;
-      
-      // Sender can only read metadata of messages they sent to check delivery status (readAt, createdAt, etc.)
-      // Notice: message content is strictly NOT stored here!
-      allow read: if isSender() && resource.data.senderId == request.auth.uid;
-      
-      // Messages cannot be arbitrarily created/updated directly from client
-      // All creation is routed through trusted Cloud Function / API to enforce AES-256-GCM encryption & idempotency
-      allow create, delete: if false;
-      
-      // Recipient can only update `readAt` timestamp once when opening letter
-      allow update: if isRecipient() && 
-                    resource.data.recipientId == request.auth.uid && 
-                    request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']) &&
-                    resource.data.readAt == null &&
-                    request.resource.data.readAt is timestamp;
+      allow read: if isAuthenticated() &&
+                     (resource.data.senderId == request.auth.uid ||
+                      resource.data.recipientId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
-    // 3. Encrypted message contents collection
-    // CRITICAL: Sender has ABSOLUTELY ZERO read access here!
-    // Direct client access is locked down; all decryption happens via authorized server endpoint/function
     match /messageContents/{messageId} {
       allow read, write: if false;
     }
 
-    // 4. Push subscriptions
-    match /pushSubscriptions/{subscriptionId} {
-      allow read, write: if isAuthenticated() && 
-                         (resource == null || resource.data.userId == request.auth.uid) &&
-                         (request.resource == null || request.resource.data.userId == request.auth.uid);
+    // ===============================================================
+    // Default Deny Catch-All
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }

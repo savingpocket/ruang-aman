@@ -1,103 +1,182 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { Bell, X } from 'lucide-react';
 import { AdaptiveNav, type ActiveTab } from './components/AdaptiveNav.js';
 import { LoginPage } from './components/LoginPage.js';
 import { LetterComposer } from './components/LetterComposer.js';
 import { SenderStatus } from './components/SenderStatus.js';
 import { RecipientMailbox } from './components/RecipientMailbox.js';
+import { LetterReaderModal } from './components/LetterReaderModal.js';
 import { OfflineIndicator } from './components/OfflineIndicator.js';
 import { FirebaseStatusModal } from './components/FirebaseStatusModal.js';
 import { useTheme } from './hooks/useTheme.js';
 import { testConnection } from './firebase.js';
-import { pageSpatialVariants, type NavDirection } from './lib/motion.js';
-import type { UserProfile } from './server/storage.js';
+import { subscribeAuthState, logoutFirebase } from './lib/firebaseAuth.js';
+import {
+  syncUserSessionProfile,
+  subscribeConversations,
+  subscribeUnreadNotifications,
+  getUnreadCountForUser,
+  isConversationArchivedByUser,
+  type AppUser,
+  type ConversationSummary,
+  type AppNotification,
+} from './lib/conversationService.js';
+import { pageSpatialVariants, toastVariants, type NavDirection } from './lib/motion.js';
 
 export default function App() {
   const { theme, toggleTheme } = useTheme();
 
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    try {
-      const saved = sessionStorage.getItem('ruang_alika_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
-    }
-  });
-
-  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
-    try {
-      const saved = sessionStorage.getItem('ruang_alika_user');
-      if (saved) {
-        const parsed = JSON.parse(saved) as UserProfile;
-        return parsed.role === 'recipient' ? 'inbox' : 'compose';
-      }
-    } catch {
-      // ignore
-    }
-    return 'compose';
-  });
-
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
+  const [isAuthChecking, setIsAuthChecking] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<ActiveTab>('inbox');
   const [navDirection, setNavDirection] = useState<NavDirection>('forward');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isFirebaseModalOpen, setIsFirebaseModalOpen] = useState<boolean>(false);
-  const [refreshTrigger, setRefreshTrigger] = useState<number>(0);
-  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [isLoadingConversations, setIsLoadingConversations] = useState<boolean>(false);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [activeToastNotif, setActiveToastNotif] = useState<AppNotification | null>(null);
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     testConnection();
   }, []);
 
-  const handleLoginSuccess = (user: UserProfile, token: string) => {
-    setNavDirection('forward');
-    setActiveTab(user.role === 'recipient' ? 'inbox' : 'compose');
-    setCurrentUser(user);
-    try {
-      sessionStorage.setItem('ruang_alika_user', JSON.stringify(user));
-      sessionStorage.setItem('ruang_alika_token', token);
-    } catch {
-      // ignore
-    }
-  };
+  // 1. Firebase Auth persistent session observer (Remember Me works automatically across reloads/browser restarts)
+  useEffect(() => {
+    let isMounted = true;
 
-  const handleLogout = () => {
+    const unsubscribe = subscribeAuthState(async (firebaseUser) => {
+      if (!isMounted) return;
+
+      if (!firebaseUser) {
+        setCurrentUser(null);
+        setConversations([]);
+        setActiveConversationId(null);
+        setActiveToastNotif(null);
+        seenNotifIdsRef.current.clear();
+        setIsAuthChecking(false);
+        return;
+      }
+
+      try {
+        const syncedUser = await syncUserSessionProfile(firebaseUser);
+        if (isMounted) {
+          setCurrentUser(syncedUser);
+          setActiveTab('inbox');
+        }
+      } catch {
+        // Fallback minimal profile if offline during initial session restore
+        if (isMounted) {
+          const email = (firebaseUser.email || '').trim().toLowerCase();
+          setCurrentUser({
+            uid: firebaseUser.uid,
+            email,
+            displayName: firebaseUser.displayName || email.split('@')[0] || 'Pengguna',
+            partnerEmail:
+              email === 'lulugeminks@gmail.com'
+                ? 'alikahumairah04@gmail.com'
+                : 'lulugeminks@gmail.com',
+            partnerName: email === 'lulugeminks@gmail.com' ? 'Alika ♡' : 'Lulu',
+          });
+        }
+      } finally {
+        if (isMounted) setIsAuthChecking(false);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // 2. Permanent Firestore conversations subscription for the authenticated user
+  useEffect(() => {
+    if (!currentUser) return;
+
+    setIsLoadingConversations(true);
+    const unsubConvs = subscribeConversations(
+      currentUser,
+      (list) => {
+        setConversations(list);
+        setIsLoadingConversations(false);
+      },
+      () => {
+        setIsLoadingConversations(false);
+      }
+    );
+
+    const unsubNotifs = subscribeUnreadNotifications(currentUser, (notifs) => {
+      for (const notif of notifs) {
+        if (!seenNotifIdsRef.current.has(notif.id)) {
+          seenNotifIdsRef.current.add(notif.id);
+          // Show privacy-safe notification (NEVER shows message content!)
+          setActiveToastNotif(notif);
+          if (
+            typeof window !== 'undefined' &&
+            'Notification' in window &&
+            Notification.permission === 'granted' &&
+            document.visibilityState === 'hidden'
+          ) {
+            new Notification('Ruang Aman', {
+              body: notif.body || 'Kamu menerima pesan baru di Ruang Aman.',
+              icon: '/pwa-192x192.png',
+            });
+          }
+          break;
+        }
+      }
+    });
+
+    return () => {
+      unsubConvs();
+      unsubNotifs();
+    };
+  }, [currentUser]);
+
+  // Compute total unread messages across active (non-archived) conversations
+  const unreadCount = useMemo(() => {
+    if (!currentUser) return 0;
+    return conversations
+      .filter((c) => !isConversationArchivedByUser(c, currentUser))
+      .reduce((sum, conv) => sum + getUnreadCountForUser(conv, currentUser), 0);
+  }, [conversations, currentUser]);
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) || null,
+    [conversations, activeConversationId]
+  );
+
+  const handleLogout = async () => {
     setNavDirection('backward');
-    setCurrentUser(null);
-    setUnreadCount(0);
-    try {
-      sessionStorage.removeItem('ruang_alika_user');
-      sessionStorage.removeItem('ruang_alika_token');
-    } catch {
-      // ignore
-    }
+    await logoutFirebase();
   };
 
   const handleSelectTab = (nextTab: ActiveTab) => {
     if (nextTab === activeTab) return;
     const order: Record<ActiveTab, number> = {
-      compose: 0,
-      status: 1,
       inbox: 0,
-      unread: 1,
+      compose: 1,
+      status: 2,
     };
     setNavDirection(order[nextTab] >= order[activeTab] ? 'forward' : 'backward');
     setActiveTab(nextTab);
   };
 
-  const handleMessageSent = useCallback(() => {
-    setRefreshTrigger((prev) => prev + 1);
+  const handleMessageSent = useCallback((conversationId?: string) => {
+    if (conversationId) {
+      setActiveTab('inbox');
+    }
   }, []);
 
-  const handleMailboxFilterChange = useCallback((filter: 'all' | 'unread') => {
-    setNavDirection(filter === 'unread' ? 'forward' : 'backward');
-    setActiveTab(filter === 'unread' ? 'unread' : 'inbox');
-  }, []);
-
-  // Compute unique view key for directional spatial transitions
-  const viewKey = !currentUser
-    ? 'login'
-    : currentUser.role === 'sender'
-      ? `sender-${activeTab}`
-      : `recipient-${activeTab}`;
+  const viewKey = isAuthChecking
+    ? 'loading'
+    : !currentUser
+      ? 'login'
+      : `workspace-${activeTab}`;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -111,6 +190,51 @@ export default function App() {
           <div className="absolute bottom-12 right-1/4 w-96 h-96 rounded-full bg-[#FFF0B8]/35 dark:bg-[#9E6B7B]/10 blur-3xl transition-colors duration-500" />
           <div className="absolute top-1/2 -right-10 w-72 h-72 rounded-full bg-[#DFF2FA]/40 dark:bg-[#5E7C94]/10 blur-3xl transition-colors duration-500" />
         </div>
+
+        {/* Privacy-safe Async Notification Toast (never exposes private message text) */}
+        <AnimatePresence>
+          {activeToastNotif && (
+            <motion.div
+              key={activeToastNotif.id}
+              variants={toastVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              role="status"
+              aria-live="polite"
+              className="fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-28px)] max-w-md rounded-2xl glass-surface bg-[#FFFDF9]/95 dark:bg-[#251E24]/95 border border-[#E99BB4]/60 px-4 py-3.5 flex items-center justify-between gap-3 shadow-lg"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveConversationId(activeToastNotif.conversation_id);
+                  setActiveToastNotif(null);
+                }}
+                className="flex items-center gap-3 min-w-0 text-left flex-1 cursor-pointer"
+              >
+                <span className="w-9 h-9 rounded-full bg-[#F8DDE5] dark:bg-[#E99BB4]/20 text-[#D97E9C] dark:text-[#F2AEC4] flex items-center justify-center shrink-0">
+                  <Bell className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#493D45] dark:text-[#FAF0EC]">
+                    {activeToastNotif.title}
+                  </p>
+                  <p className="text-xs text-[#7F7078] dark:text-[#B9A7B0] truncate">
+                    {activeToastNotif.body}
+                  </p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveToastNotif(null)}
+                aria-label="Tutup notifikasi"
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#7F7078] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Universal Theme-Aware Adaptive Smoky Glass Navigation */}
         <AdaptiveNav
@@ -126,7 +250,7 @@ export default function App() {
           onToggleSidebar={() => setIsSidebarCollapsed((prev) => !prev)}
         />
 
-        {/* Adaptive Main Workspace (Dynamically Adapts to Desktop Sidebar State & Mobile Safe-Area Bottom Nav) */}
+        {/* Adaptive Main Workspace */}
         <main
           className={`flex-1 w-full relative z-10 flex flex-col transition-[padding] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)] ${
             currentUser
@@ -138,7 +262,19 @@ export default function App() {
         >
           <div className="w-full max-w-6xl mx-auto flex-1 flex flex-col justify-center">
             <AnimatePresence mode="wait" custom={navDirection}>
-              {!currentUser ? (
+              {isAuthChecking ? (
+                <motion.div
+                  key="auth-loading"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="text-center py-12"
+                >
+                  <p className="font-handwriting text-3xl text-[#493D45] dark:text-[#FAF0EC]">
+                    membuka ruang aman ♡
+                  </p>
+                </motion.div>
+              ) : !currentUser ? (
                 /* PAGE 1: LOGIN */
                 <motion.div
                   key={viewKey}
@@ -149,13 +285,10 @@ export default function App() {
                   exit="exit"
                   className="w-full"
                 >
-                  <LoginPage
-                    onLoginSuccess={handleLoginSuccess}
-                    onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)}
-                  />
+                  <LoginPage onOpenFirebaseModal={() => setIsFirebaseModalOpen(true)} />
                 </motion.div>
-              ) : currentUser.role === 'sender' ? (
-                /* PAGE 2: SENDER WORKSPACE (lulugeminks@gmail.com) */
+              ) : activeTab === 'compose' ? (
+                /* EQUAL TWO-WAY COMPOSER WORKSPACE (Available to BOTH accounts) */
                 <motion.div
                   key={viewKey}
                   custom={navDirection}
@@ -165,51 +298,78 @@ export default function App() {
                   exit="exit"
                   className="w-full"
                 >
-                  {activeTab === 'status' ? (
-                    <div className="max-w-2xl mx-auto w-full space-y-5">
-                      <div className="text-center sm:text-left">
+                  <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_330px] gap-6 xl:gap-8 items-start">
+                    <div className="w-full max-w-2xl mx-auto xl:max-w-none">
+                      <div className="text-center xl:text-left mb-5 select-none">
                         <h2 className="font-handwriting text-fluid-display font-bold text-[#493D45] dark:text-[#FAF0EC]">
-                          status suratmu ♡
+                          hai, {currentUser.displayName.toLowerCase()} ♡
                         </h2>
-                        <p className="text-xs sm:text-sm text-[#7F7078] dark:text-[#B9A7B0] mt-1">
-                          pantau apakah suratmu sudah sampai dan dibuka oleh Alika
+                        <p className="text-sm sm:text-base text-[#7F7078] dark:text-[#B9A7B0] mt-1">
+                          ada yang ingin kamu ceritakan ke {currentUser.partnerName} hari ini?
                         </p>
                       </div>
-                      <SenderStatus refreshTrigger={refreshTrigger} variant="panel" />
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_330px] gap-6 xl:gap-8 items-start">
-                      {/* Center Primary Letter Studio */}
-                      <div className="w-full max-w-2xl mx-auto xl:max-w-none">
-                        <div className="text-center xl:text-left mb-5 select-none">
-                          <h2 className="font-handwriting text-fluid-display font-bold text-[#493D45] dark:text-[#FAF0EC]">
-                            hai, kamu ♡
-                          </h2>
-                          <p className="text-sm sm:text-base text-[#7F7078] dark:text-[#B9A7B0] mt-1">
-                            ada yang ingin kamu ceritakan hari ini?
-                          </p>
-                        </div>
 
-                        <LetterComposer
-                          onMessageSent={handleMessageSent}
-                          isDark={theme === 'dark'}
+                      <LetterComposer
+                        currentUser={currentUser}
+                        onMessageSent={handleMessageSent}
+                        isDark={theme === 'dark'}
+                      />
+
+                      {/* Subtle Compact Receipt on Mobile/Tablet (< xl) */}
+                      <div className="xl:hidden">
+                        <SenderStatus
+                          currentUser={currentUser}
+                          conversations={conversations}
+                          isLoading={isLoadingConversations}
+                          variant="compact"
+                          onSelectConversation={setActiveConversationId}
                         />
-
-                        {/* Subtle Compact Receipt on Mobile/Tablet (< xl) */}
-                        <div className="xl:hidden">
-                          <SenderStatus refreshTrigger={refreshTrigger} variant="compact" />
-                        </div>
                       </div>
-
-                      {/* Desktop Contextual Right Panel (>= xl): Metadata-Only Receipts */}
-                      <aside className="hidden xl:block sticky top-8">
-                        <SenderStatus refreshTrigger={refreshTrigger} variant="panel" />
-                      </aside>
                     </div>
-                  )}
+
+                    {/* Desktop Contextual Right Panel (>= xl) */}
+                    <aside className="hidden xl:block sticky top-8">
+                      <SenderStatus
+                        currentUser={currentUser}
+                        conversations={conversations}
+                        isLoading={isLoadingConversations}
+                        variant="panel"
+                        onSelectConversation={setActiveConversationId}
+                      />
+                    </aside>
+                  </div>
+                </motion.div>
+              ) : activeTab === 'status' ? (
+                /* EQUAL TWO-WAY HISTORY & DELIVERY STATUS TAB (Available to BOTH accounts) */
+                <motion.div
+                  key={viewKey}
+                  custom={navDirection}
+                  variants={pageSpatialVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="w-full"
+                >
+                  <div className="max-w-2xl mx-auto w-full space-y-5">
+                    <div className="text-center sm:text-left">
+                      <h2 className="font-handwriting text-fluid-display font-bold text-[#493D45] dark:text-[#FAF0EC]">
+                        riwayat suratmu ♡
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#7F7078] dark:text-[#B9A7B0] mt-1">
+                        pantau status terkirim, tersampaikan, dan dibaca untuk seluruh percakapan kalian
+                      </p>
+                    </div>
+                    <SenderStatus
+                      currentUser={currentUser}
+                      conversations={conversations}
+                      isLoading={isLoadingConversations}
+                      variant="panel"
+                      onSelectConversation={setActiveConversationId}
+                    />
+                  </div>
                 </motion.div>
               ) : (
-                /* PAGE 3: RECIPIENT MAILBOX (alikahumairah04@gmail.com) */
+                /* EQUAL TWO-WAY UNIFIED MAILBOX (Available to BOTH accounts) */
                 <motion.div
                   key={viewKey}
                   custom={navDirection}
@@ -220,9 +380,11 @@ export default function App() {
                   className="w-full max-w-4xl mx-auto"
                 >
                   <RecipientMailbox
-                    filter={activeTab === 'unread' ? 'unread' : 'all'}
-                    onFilterChange={handleMailboxFilterChange}
-                    onUnreadCountChange={setUnreadCount}
+                    currentUser={currentUser}
+                    conversations={conversations}
+                    isLoading={isLoadingConversations}
+                    onOpenConversation={setActiveConversationId}
+                    onStartCompose={() => handleSelectTab('compose')}
                   />
                 </motion.div>
               )}
@@ -230,19 +392,27 @@ export default function App() {
           </div>
         </main>
 
-        {/* Quiet Footer (Hidden on mobile when floating bottom capsule is active to prevent collision) */}
+        {/* Quiet Footer */}
         <footer
           className={`py-4 text-center text-xs text-[#7F7078]/75 dark:text-[#B9A7B0]/65 relative z-10 select-none ${
             currentUser ? 'hidden lg:block' : 'block'
           } ${currentUser ? (isSidebarCollapsed ? 'lg:pl-[116px]' : 'lg:pl-[308px]') : ''}`}
         >
           <p className="font-handwriting text-base">
-            ruang alika ♡ ruang aman untuk saling mendengar
+            ruang aman ♡ tempat saling mendengar tanpa tekanan
           </p>
         </footer>
 
         {/* Top-Edge Spring Offline Indicator */}
         <OfflineIndicator />
+
+        {/* Full Thread Reader & Reply Overlay */}
+        <LetterReaderModal
+          conversationId={activeConversationId}
+          conversation={activeConversation}
+          currentUser={currentUser}
+          onClose={() => setActiveConversationId(null)}
+        />
 
         {/* Glassmorphic Security & Firebase Status Modal / Bottom Sheet */}
         <FirebaseStatusModal
